@@ -1,0 +1,21 @@
+# macOS
+.DS_Store
+
+# Xcode: результаты сборки и личные настройки
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+
+# Проект генерируется XcodeGen из project.yml, сам .xcodeproj не храним
+*.xcodeproj/
+
+# Личная команда подписи (Team ID), пример в Config/Local.xcconfig.example
+Config/Local.xcconfig
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# Промежуточные файлы компилятора (сама программа самотеста лежит в build/)
+*.o
