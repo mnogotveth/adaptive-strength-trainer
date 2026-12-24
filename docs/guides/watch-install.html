@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Как поставить «Тренер» на Apple Watch</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f5fa;--card:#fff;--text:#1d1b26;--muted:#625e70;--line:#dedae8;--accent:#5a3fc0;--warn:#fff3d6;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#131218;--card:#1e1c26;--text:#f0eef6;--muted:#aaa5b8;--line:#35323f;--accent:#b3a1ff;--warn:#3a3019;--on:#17151f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.55 -apple-system,system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:40px 20px 80px}
+h1{font-size:32px;line-height:1.2;margin:0 0 12px}
+h2{font-size:21px;margin:0 0 4px}
+p{margin:8px 0}
+.muted{color:var(--muted)}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin:18px 0}
+section.warn{background:var(--warn)}
+label{display:flex;gap:12px;padding:10px 0;border-top:1px solid var(--line);cursor:pointer}
+label:first-of-type{margin-top:10px}
+input{flex:none;width:20px;height:20px;margin:3px 0 0;accent-color:var(--accent)}
+label:has(:checked) span{color:var(--muted);text-decoration:line-through}
+kbd{font:inherit;font-size:.9em;border:1px solid var(--line);border-radius:6px;padding:1px 7px;white-space:nowrap}
+.bar{position:sticky;top:0;background:var(--bg);padding:12px 0;display:flex;justify-content:space-between;align-items:center;z-index:1}
+button{font:inherit;font-size:15px;color:var(--accent);background:none;border:1px solid var(--line);border-radius:8px;padding:5px 12px;cursor:pointer}
+details{border-top:1px solid var(--line);padding:12px 0}
+summary{cursor:pointer;font-weight:600}
+ul,ol{padding-left:22px;margin:8px 0}
+.say{display:inline-block;background:var(--accent);color:var(--on);border-radius:8px;padding:2px 10px;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>Как поставить «Тренер» на Apple Watch</h1>
+<p>Рабочий способ, проверен 22 декабря 2026: часы, iPhone и Mac соединяются через режим модема iPhone. Общий интернет на Mac не нужен.</p>
+<p class="muted">Отмечайте шаги, галочки сохранятся.</p>
+<div class="bar"><strong id="count"></strong><button id="reset">Сбросить галочки</button></div>
+
+<section>
+<h2>1. Сеть</h2>
+<label><input type="checkbox"><span>iPhone подключён к Mac кабелем и разблокирован.</span></label>
+<label><input type="checkbox"><span>На iPhone включён Wi-Fi. Настройки → Режим модема: включите «Разрешать другим» и «Максимальная совместимость». Останьтесь на этом экране.</span></label>
+<label><input type="checkbox"><span>Mac подключён к сети iPhone по Wi-Fi. Кабель не вынимайте.</span></label>
+<label><input type="checkbox"><span>На часах: Настройки → Wi-Fi → сеть вашего iPhone. Сеть 5 ГГц часы не видят.</span></label>
+<label><input type="checkbox"><span>На Mac открывается любой сайт. Если нет, включите VPN на Mac: в прошлый раз это помогло.</span></label>
+</section>
+
+<section>
+<h2>2. Часы</h2>
+<label><input type="checkbox"><span>Часы на руке и разблокированы, заряд хотя бы 50 %.</span></label>
+<label><input type="checkbox"><span>В Xcode нажмите <kbd>Cmd + Shift + 2</kbd>: часы должны быть в разделе Connected.</span></label>
+<label><input type="checkbox"><span>Если идёт «Copying shared cache symbols», дождитесь конца. В первый раз это заняло минут 15-20.</span></label>
+</section>
+
+<section>
+<h2>3. Установка</h2>
+<label><input type="checkbox"><span>Запустите в Терминале из папки проекта: <kbd>./scripts/install-watch.sh</kbd></span></label>
+<label><input type="checkbox"><span>Дождитесь строки «ГОТОВО: приложение установлено на часы».</span></label>
+<label><input type="checkbox"><span>Если установка обрывается, подождите: скрипт пробует снова сам.</span></label>
+</section>
+
+<section class="warn">
+<h2>Если что-то пошло не так</h2>
+<details><summary>Часы в разделе Disconnected или ошибка «timed out»</summary><p>Проверьте на часах, что Wi-Fi не слетел с сети iPhone, и разблокируйте их. Затем перезагрузите часы.</p></details>
+<details><summary>На часах нет «Режима разработчика»</summary><p>Он появляется в самом низу «Конфиденциальности и безопасности» после того, как часы свяжутся с Xcode. «Разработка связанных доменов» и «Режим разработчика WidgetKit» это другое.</p></details>
+<details><summary>Чего не делать</summary><p>Не нажимайте Unpair в Xcode, не выключайте режим разработчика и не разрывайте пару часов с iPhone.</p></details>
+</section>
+
+<section>
+<h2>Срок</h2>
+<p>С бесплатным Apple ID приложение работает 7 дней. Текущая установка действует до 29 декабря 2026: на iPhone до 18:35, на часах до 20:56. Потом поставьте заново поверх старого. Старое не удаляйте, иначе пропадут данные.</p>
+</section>
+</main>
+<script>
+const boxes=[...document.querySelectorAll('input')],key='trainer-watch-guide-2';
+let saved=[];try{saved=JSON.parse(localStorage.getItem(key))||[]}catch(e){}
+boxes.forEach((b,i)=>{b.checked=!!saved[i];b.onchange=update});
+function update(){document.getElementById('count').textContent='Сделано '+boxes.filter(b=>b.checked).length+' из '+boxes.length;try{localStorage.setItem(key,JSON.stringify(boxes.map(b=>b.checked)))}catch(e){}}
+document.getElementById('reset').onclick=()=>{boxes.forEach(b=>b.checked=false);update()};
+update();
+</script>
+</body>
+</html>
