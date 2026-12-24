@@ -5,15 +5,15 @@
 Приложение-тренер для iPhone и Apple Watch. Утром оно оценивает восстановление по вариабельности пульса, пульсу покоя и сну. В зале часы считают повторения, следят за темпом и отдыхом. После каждого подхода система подстраивает вес: на следующий подход и на следующую тренировку.
 
 <p align="center">
-  <img src="docs/images/phone-today.png" width="250" alt="iPhone, «Сегодня»: зона готовности, показатели и график">
-  <img src="docs/images/phone-progress.png" width="250" alt="iPhone, «Прогресс»: рабочий вес по дням">
-  <img src="docs/images/phone-program.png" width="250" alt="iPhone, «Программа»: дни, подходы, повторения и веса">
+  <img src="docs/images/phone-today.png" width="31%" alt="iPhone, «Сегодня»: зона готовности, показатели и график">
+  <img src="docs/images/phone-progress.png" width="31%" alt="iPhone, «Прогресс»: рабочий вес по дням">
+  <img src="docs/images/phone-program.png" width="31%" alt="iPhone, «Программа»: дни, подходы, повторения и веса">
 </p>
 <p align="center">
-  <img src="docs/images/watch-start.png" width="150" alt="Часы, старт: облегчённый день и причина">
-  <img src="docs/images/watch-set.png" width="150" alt="Часы, подход: счёт повторений и пульс">
-  <img src="docs/images/watch-label.png" width="150" alt="Часы, после подхода: вес, повторения, запас">
-  <img src="docs/images/watch-rest.png" width="150" alt="Часы, отдых: таймер, линия пульса, следующий вес">
+  <img src="docs/images/watch-start.png" width="22%" alt="Часы, старт: облегчённый день и причина">
+  <img src="docs/images/watch-set.png" width="22%" alt="Часы, подход: счёт повторений и пульс">
+  <img src="docs/images/watch-label.png" width="22%" alt="Часы, после подхода: вес, повторения, запас">
+  <img src="docs/images/watch-rest.png" width="22%" alt="Часы, отдых: таймер, линия пульса, следующий вес">
 </p>
 <p align="center"><sub>Снимки из симулятора, данные демонстрационные.</sub></p>
 
