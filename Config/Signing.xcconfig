@@ -1,0 +1,15 @@
+// Подпись и идентификаторы обоих приложений. Файл хранится в git.
+// Подключён к проекту в project.yml (configFiles).
+
+// Префикс bundle ID. iPhone: он сам, часы: он же с окончанием .watchkitapp.
+// Не менять без нужды: бесплатный Apple ID даёт 10 App ID на 7 дней,
+// а новый идентификатор для системы означает новое приложение (данные с нуля).
+BASE_BUNDLE_ID = io.github.mnogotveth.diploma.trainer
+
+// Автоматическая подпись: Xcode сам создаёт App ID и профили для Personal Team.
+CODE_SIGN_STYLE = Automatic
+
+// Личный файл с командой подписи (DEVELOPMENT_TEAM), его нет в git.
+// Путь считается от этого файла, то есть Config/Local.xcconfig.
+// Знак ? после #include: если файла нет, Xcode не выдаёт предупреждение.
+#include? "Local.xcconfig"

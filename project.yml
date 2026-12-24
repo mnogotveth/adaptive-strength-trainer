@@ -1,0 +1,81 @@
+# Описание проекта Xcode для XcodeGen (2.48.0 или новее).
+# Trainer.xcodeproj не хранится в git: он создаётся командой `xcodegen generate`
+# в корне репозитория. После добавления или удаления файлов команду повторить.
+# Собирается в Xcode 16.4; на устройстве проверено только то, что записано в docs/STATUS.md.
+#
+# Все версии в кавычках: без них YAML читает 10.10 как число 10.1.
+# Согласованность этого файла с Info.plist и xcconfig проверяет scripts/check-apps.sh.
+name: Trainer
+
+options:
+  # Поведение встраивания часов проверено по исходникам именно этой версии.
+  minimumXcodeGenVersion: "2.48.0"
+  # LastUpgradeCheck: Xcode 16.4 не будет предлагать «обновить настройки проекта».
+  xcodeVersion: "16.4"
+  # Формат файла проекта задан явно: новые XcodeGen умеют форматы Xcode 26 и 27,
+  # и если умолчание сменится, Xcode 16.4 такой проект не откроет.
+  projectFormat: xcode16_0
+  # Язык разработки русский: тексты интерфейса по-русски.
+  developmentLanguage: ru
+  # Минимальные версии один раз для всего проекта, у целей своих нет.
+  deploymentTarget:
+    iOS: "17.0"
+    watchOS: "10.0"
+
+# Идентификаторы и подпись живут в xcconfig, а не здесь: там же подключается
+# личный файл с командой подписи, которого нет в git (см. Config/Signing.xcconfig).
+configFiles:
+  Debug: Config/Signing.xcconfig
+  Release: Config/Signing.xcconfig
+
+# Внутри settings только base: простые ключи рядом с base XcodeGen молча игнорирует.
+settings:
+  base:
+    # Версии одни на оба приложения: Xcode требует, чтобы у часов и iPhone они совпадали.
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    # Swift 5 со строгой проверкой гонок в виде предупреждений
+    # (почему не Swift 6 сразу: docs/defense/apps-setup.md).
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    # Info.plist пишем своими файлами, Xcode их не генерирует.
+    GENERATE_INFOPLIST_FILE: "NO"
+
+targets:
+  # Приложение для iPhone. Внутрь него встраивается приложение часов.
+  TrainerPhone:
+    type: application
+    platform: iOS
+    sources:
+      - path: iOS
+      # Общая логика целиком как исходники, без отдельного модуля.
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "$(BASE_BUNDLE_ID)"
+        INFOPLIST_FILE: iOS/Info.plist
+        CODE_SIGN_ENTITLEMENTS: iOS/TrainerPhone.entitlements
+        # Только iPhone, без iPad.
+        TARGETED_DEVICE_FAMILY: "1"
+    # Зависимость-приложение для watchOS XcodeGen кладёт в фазу Embed Watch Content
+    # ($(CONTENTS_FOLDER_PATH)/Watch). Своё copy: здесь не задавать, оно заменит эту фазу.
+    dependencies:
+      - target: TrainerWatch
+    scheme: {}
+
+  # Приложение для часов одной целью (watchOS 7+), без расширения WatchKit:
+  # так нужно 2 App ID, а не 3. Именно platform, а не supportedDestinations:
+  # иначе XcodeGen не создаёт Embed Watch Content (issue #1463).
+  TrainerWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: Watch
+      - path: Shared
+    settings:
+      base:
+        # Bundle ID часов обязан начинаться с bundle ID приложения iPhone.
+        PRODUCT_BUNDLE_IDENTIFIER: "$(BASE_BUNDLE_ID).watchkitapp"
+        INFOPLIST_FILE: Watch/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Watch/TrainerWatch.entitlements
+    scheme: {}
