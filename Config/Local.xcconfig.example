@@ -1,0 +1,4 @@
+// Пример личного файла подписи. Скопировать в Config/Local.xcconfig
+// (тот файл не хранится в git) и вписать свой Team ID из 10 символов.
+// Как узнать Team ID: docs/defense/apps-setup.md, раздел «Порядок первой сборки».
+DEVELOPMENT_TEAM = XXXXXXXXXX
