@@ -241,7 +241,9 @@ struct WatchDemo {
             repCount: phase == .inSet && guide.exercise.base != nil ? reps : 0,
             currentExercise: phase == .inSet || phase == .labeling ? guide.exercise : nil,
             lastExercise: screen == .restNext || screen == .restDoneNext ? .squat : guide.exercise,
-            lastHeartRateBpm: screen == .restNoPulse ? nil : rest?.pulse.points.last?.bpm ?? 128, writeFailure: nil,
+            lastHeartRateBpm: screen == .restNoPulse ? nil : rest?.pulse.points.last?.bpm ?? 128,
+            // Снимок стоит на месте: замер всегда «только что».
+            lastHeartRateAt: .infinity, writeFailure: nil,
             lastSetTempo: isSlow ? .strongSlowing : nil, rest: rest?.state, restPulse: rest?.pulse,
             // Тренировка начата 985 с назад, подход 25 с назад.
             setStartedAt: phase == .inSet ? 960 : nil)

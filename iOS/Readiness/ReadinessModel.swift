@@ -254,12 +254,14 @@ final class ReadinessModel {
         // Удары читаются только у серий, которые расчёт возьмёт (утренние, в
         // окнах вариабельности): чтение ударов самая дорогая часть загрузки.
         let chosen = ReadinessInput.seriesToRead(
-            seriesList.map { ReadinessInput.SeriesRef(id: $0.id, start: $0.start) },
+            ReadinessInput.preferred(seriesList, origin: \.source.origin)
+                .map { ReadinessInput.SeriesRef(id: $0.id, start: $0.start) },
             day: day, calendar: calendar, trainingStarts: trainingStarts)
 
         // Дальше чтение только для графиков и точек недели, отдельными запросами: вход индекса
         // и его счётчики остаются прежними, ошибка здесь готовность не портит.
         let extra = await readHistory(from: historyStart, day: day, calendar: calendar,
+                                      hasSystemSeries: seriesList.contains { $0.source.origin != .other },
                                       sdnn: sdnnList, resting: restingList, sleep: sleepList)
 
         var outcomes: [ReadinessInput.SeriesOutcome] = []
@@ -267,14 +269,10 @@ final class ReadinessModel {
         progress = Progress(done: 0, total: total)
         guard await readBeats(of: chosen, into: &outcomes, total: total) else { return false }
 
-        let (result, tally, lastHRV) = await Self.assess(
+        let (result, early, tally, lastHRV) = await Self.assess(
             seriesFound: seriesList.count,
             series: outcomes,
-            sdnn: sdnnList.map { ReadinessInput.QuantitySample(date: $0.start, value: $0.value) },
-            restingHeartRate: restingList.map { ReadinessInput.QuantitySample(date: $0.start, value: $0.value) },
-            sleep: sleepList.map {
-                ReadinessInput.SleepSpan(start: $0.start, end: $0.end, isAsleep: $0.stage.countsAsAsleep)
-            },
+            sdnn: Self.samples(sdnnList), restingHeartRate: Self.samples(restingList), sleep: Self.spans(sleepList),
             day: day, calendar: calendar, trainingStarts: trainingStarts)
 
         // Удары лишних дней после индекса: в его вход и счётчики они попасть не должны.
@@ -294,7 +292,7 @@ final class ReadinessModel {
         // При отмене часть разделов пришла ошибкой отмены: итог из обрывков
         // хуже прежнего, новое обновление прочитает всё заново.
         guard !Task.isCancelled else { return false }
-        let new = ReadinessOutcome(result: result, tally: tally, readErrors: readErrors,
+        let new = ReadinessOutcome(result: result, early: early, tally: tally, readErrors: readErrors,
                                    history: history, historyErrors: historyErrors, lastHRV: lastHRV,
                                    trainingStarts: trainingStarts, startedAt: day, computedAt: Date())
         guard ReadinessRefresh.shouldReplace(outcome, with: new, calendar: calendar) else {
@@ -369,7 +367,8 @@ final class ReadinessModel {
 
     /// Списки с D−42 и сон с D−14 (`ReadinessHistory`). Если запрос не удался, остаётся то,
     /// что уже прочитано для индекса: график короче или с разрывом, но верный.
-    private func readHistory(from historyStart: Date, day: Date, calendar: Calendar, sdnn: [HealthQuantityReading],
+    private func readHistory(from historyStart: Date, day: Date, calendar: Calendar, hasSystemSeries: Bool,
+                             sdnn: [HealthQuantityReading],
                              resting: [HealthQuantityReading], sleep: [SleepSegment]) async -> HistoryInput {
         let start = ReadinessHistory.readingStart(for: day, calendar: calendar)
         let reader = self.reader
@@ -377,7 +376,8 @@ final class ReadinessModel {
         switch await Self.capture({ try await reader.heartbeatSeries(from: start, to: historyStart) }) {
         case .success(let list):
             input.series = ReadinessHistory.extraSeriesToRead(
-                list.map { ReadinessInput.SeriesRef(id: $0.id, start: $0.start) }, day: day, calendar: calendar)
+                ReadinessInput.preferred(list, systemKnown: hasSystemSeries, origin: \.source.origin)
+                    .map { ReadinessInput.SeriesRef(id: $0.id, start: $0.start) }, day: day, calendar: calendar)
         case .failure(let failure): input.errors.append("Серии ударов: \(failure.message)")
         }
         switch await Self.capture({ try await reader.heartRateVariabilitySDNN(from: start, to: day) }) {
@@ -397,11 +397,14 @@ final class ReadinessModel {
     }
 
     private static func samples(_ readings: [HealthQuantityReading]) -> [ReadinessInput.QuantitySample] {
-        readings.map { ReadinessInput.QuantitySample(date: $0.start, value: $0.value) }
+        ReadinessInput.preferred(readings, origin: \.source.origin)
+            .map { ReadinessInput.QuantitySample(date: $0.start, value: $0.value) }
     }
 
     private static func spans(_ segments: [SleepSegment]) -> [ReadinessInput.SleepSpan] {
-        segments.map { ReadinessInput.SleepSpan(start: $0.start, end: $0.end, isAsleep: $0.stage.countsAsAsleep) }
+        segments.map {
+            ReadinessInput.SleepSpan(start: $0.start, end: $0.end, isAsleep: $0.stage.countsAsAsleep, origin: $0.source.origin)
+        }
     }
 
     /// Ряды и зоны прошлых дней, вне главного потока. Счётчики второго сбора не нужны:
@@ -435,7 +438,7 @@ final class ReadinessModel {
         day: Date,
         calendar: Calendar,
         trainingStarts: [Date]
-    ) async -> (ReadinessResult, ReadinessInput.Tally, lastHRV: Date?) {
+    ) async -> (ReadinessResult, early: ReadinessResult?, ReadinessInput.Tally, lastHRV: Date?) {
         let collected = ReadinessInput.collect(seriesFound: seriesFound, series: series, sdnn: sdnn,
                                                restingHeartRate: restingHeartRate, sleep: sleep,
                                                day: day, calendar: calendar, trainingStarts: trainingStarts)
@@ -443,8 +446,11 @@ final class ReadinessModel {
                                                 restingHeartRate: collected.restingHeartRate,
                                                 asleepIntervals: collected.asleepIntervals,
                                                 calendar: calendar)
+        let early = ReadinessCalculator.earlyEstimate(for: result, hrv: collected.hrv,
+                                                      restingHeartRate: collected.restingHeartRate,
+                                                      asleepIntervals: collected.asleepIntervals, calendar: calendar)
         let lastHRV = ReadinessInput.lastHRV(collected.hrv, channel: result.hrv.channel, day: day, calendar: calendar)
-        return (result, collected.tally, lastHRV)
+        return (result, early, collected.tally, lastHRV)
     }
 
     /// Выполняет чтение и превращает ошибку в HealthReadFailure.

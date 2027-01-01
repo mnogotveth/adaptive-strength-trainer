@@ -75,6 +75,7 @@ func runReadinessHistoryTests(_ t: TestRunner) {
     selectionTests(t)
     panelTests(t)
     reasonTests(t)
+    rangeTests(t)
     emptyTests(t)
 }
 
@@ -91,14 +92,14 @@ private func variabilityTests(_ t: TestRunner) {
     }
 
     let days = Set(-13 ... 0)
-    t.check(Set(series.line.keys) == days && Set(series.dots.keys) == days, "линия и точки: все 14 дней −13…0")
-    let dotError = worstError(series.dots) { exp(progression($0)) }
-    t.check(dotError <= tolerance, "точка дня k это exp(4 + 0,01k): наибольшая ошибка \(fmt(dotError))")
+    t.check(Set(series.daily.keys) == days && Set(series.average.keys) == days, "дни и среднее: все 14 дней −13…0")
+    let dotError = worstError(series.daily) { exp(progression($0)) }
+    t.check(dotError <= tolerance, "значение дня k это exp(4 + 0,01k): наибольшая ошибка \(fmt(dotError))")
     // Среднее семи членов прогрессии равно среднему члену, то есть дню k − 3.
-    let lineError = worstError(series.line) { exp(progression($0 - 3)) }
-    t.check(lineError <= tolerance, "линия в день k это exp(4 + 0,01(k − 3)): наибольшая ошибка \(fmt(lineError))")
-    t.checkClose(series.line[0] ?? .nan, exp(result.hrv.baseline?.currentMean ?? .nan), tolerance: tolerance,
-                 "последняя точка линии равна числу, по которому посчитана зона")
+    let lineError = worstError(series.average) { exp(progression($0 - 3)) }
+    t.check(lineError <= tolerance, "среднее в день k это exp(4 + 0,01(k − 3)): наибольшая ошибка \(fmt(lineError))")
+    t.checkClose(series.average[0] ?? .nan, exp(result.hrv.baseline?.currentMean ?? .nan), tolerance: tolerance,
+                 "последнее среднее равно числу, по которому посчитана зона")
 
     // Норма −36…−7: 30 членов прогрессии, середина −21,5, SD = 0,01·sqrt(30·31/12).
     let sd = 0.01 * (30.0 * 31 / 12).squareRoot()
@@ -107,14 +108,15 @@ private func variabilityTests(_ t: TestRunner) {
 
     // Без дней −12…−6 в семидневном окне меньше трёх замеров ровно при k = −8…−4.
     let gap = scene.history(scene.hrv((-42 ... 0).filter { !(-12 ... -6).contains($0) }, progression)).series[.variability]
-    t.check(gap?.segments == [Array(-13 ... -9), Array(-3 ... 0)],
-            "пропуск дней −12…−6: линия из двух кусков \(gap?.segments ?? [])")
-    t.check(Set(gap?.dots.keys.map { $0 } ?? []) == Set([-13] + Array(-5 ... 0)), "в пропущенные дни точек нет")
+    t.check(gap?.averageSegments == [Array(-13 ... -9), Array(-3 ... 0)],
+            "пропуск дней −12…−6: пунктир из двух кусков \(gap?.averageSegments ?? [])")
+    t.check(gap?.dailySegments == [[-13], Array(-5 ... 0)],
+            "в пропущенные дни точек нет, одиночный день остаётся точкой \(gap?.dailySegments ?? [])")
 
     let noise = scene.hrv(-42 ... 0, channel: sdnn) { _ in 5 } + scene.hrv(-42 ... 0, hour: 20) { _ in 2 }
     t.check(scene.history(readings + noise).series[.variability] == series,
             "SDNN и вечерние RMSSD с другими значениями ряд не меняют")
-    t.check(scene.history(scene.hrv(-42 ... 0, channel: sdnn, progression)).series[.variability]?.line == series.line,
+    t.check(scene.history(scene.hrv(-42 ... 0, channel: sdnn, progression)).series[.variability]?.daily == series.daily,
             "только SDNN: ряд строится по нему, как и зона")
 }
 
@@ -129,11 +131,11 @@ private func restingTests(_ t: TestRunner) {
     readings += [0, .nan].map { RestingHeartRateReading(date: scene.at(-4, 3), bpm: $0) }
     let result = scene.assess([], readings)
     let series = scene.history([], readings).series[.restingHeartRate]
-    t.checkClose(series?.line[-2] ?? .nan, 55, tolerance: tolerance, "50 и 60 в один день, уд/мин")
-    t.checkClose(series?.line[-4] ?? .nan, 54, tolerance: tolerance, "ноль и NaN пропущены, уд/мин")
-    t.check(series?.segments == [Array(-13 ... -7), Array(-5 ... -1)], "день −6 без значения: разрыв")
+    t.checkClose(series?.daily[-2] ?? .nan, 55, tolerance: tolerance, "50 и 60 в один день, уд/мин")
+    t.checkClose(series?.daily[-4] ?? .nan, 54, tolerance: tolerance, "ноль и NaN пропущены, уд/мин")
+    t.check(series?.dailySegments == [Array(-13 ... -7), Array(-5 ... -1)], "день −6 без значения: разрыв")
     t.check(series?.lastDay == -1, "сегодня значения нет: последний день −1")
-    t.check(series?.dots.isEmpty == true, "отдельных точек у пульса нет")
+    t.check(series?.average.isEmpty == true, "среднего у пульса на графике нет")
     let baseline = result.restingHeartRate.baseline
     t.checkClose(series?.band?.low ?? .nan, (baseline.normMean ?? .nan) - (baseline.normSD ?? .nan), tolerance: tolerance,
                  "нижний край полосы: норма − 1 SD")
@@ -146,12 +148,12 @@ private func restingTests(_ t: TestRunner) {
     let unready = scene.assess(scene.hrv(-42 ... 0, dropping), recent).restingHeartRate.baseline
     let young = scene.history(scene.hrv(-42 ... 0, dropping), recent)
     let pulse = young.series[.restingHeartRate]
-    t.check(unready.normDays == 10 && unready.normMean != nil && pulse?.line.count == 13
+    t.check(unready.normDays == 10 && unready.normMean != nil && pulse?.daily.count == 13
         && pulse?.band == nil && pulse?.caption() == "личной нормы пока нет",
         "в норме пульса 10 дней из 14: линия есть, полосы нет, подпись «\(pulse?.caption() ?? "")»")
     t.check(young.series[.variability]?.band != nil, "у готовой вариабельности на том же экране полоса есть")
     let fewMornings = scene.history(scene.hrv(-15 ... 0, progression)).series[.variability]
-    t.check(fewMornings?.line[0] != nil && fewMornings?.band == nil, "в норме вариабельности 9 дней из 14: линия есть, полосы нет")
+    t.check(fewMornings?.average[0] != nil && fewMornings?.band == nil, "в норме вариабельности 9 дней из 14: среднее есть, полосы нет")
 }
 
 // MARK: - 6. Сон
@@ -166,9 +168,9 @@ private func sleepTests(_ t: TestRunner) {
         DateInterval(start: scene.at(-14, 23), end: scene.at(-13, 6)),
     ]
     let series = scene.history([], [], intervals).series[.sleep]
-    t.checkClose(series?.line[0] ?? .nan, 8, tolerance: tolerance, "23:00-07:00 и 00:00-07:00 от двух источников, ч")
-    t.checkClose(series?.line[-13] ?? .nan, 7, tolerance: tolerance, "ночь −13, начатая 9 декабря в 23:00, ч")
-    t.check(series.map { Set($0.line.keys) } == [-13, 0], "ночей без интервалов в ряду нет")
+    t.checkClose(series?.daily[0] ?? .nan, 8, tolerance: tolerance, "23:00-07:00 и 00:00-07:00 от двух источников, ч")
+    t.checkClose(series?.daily[-13] ?? .nan, 7, tolerance: tolerance, "ночь −13, начатая 9 декабря в 23:00, ч")
+    t.check(series.map { Set($0.daily.keys) } == [-13, 0], "ночей без интервалов в ряду нет")
     t.check(series?.band == MetricBand(low: 7, high: nil), "полоса от 7 ч вверх без верхнего края")
     t.check(ReadinessHistory.sleepStart(for: scene.day, calendar: scene.calendar) == scene.midnight(12, 9),
             "сон читается с 9 декабря 00:00")
@@ -244,15 +246,38 @@ private func selectionTests(_ t: TestRunner) {
     t.section("График: выбор дня")
     let cases: [(Double, Int?)] = [(-3.4, -3), (-20, -13), (2, 0), (.nan, nil), (-.infinity, nil), (-1e300, -13)]
     for (x, day) in cases {
-        let got = ReadinessHistory.dayNumber(at: x)
+        let got = ReadinessHistory.dayNumber(at: x, in: -13 ... 0)
         t.check(got == day, "положение \(fmt(x)): день \(got.map(String.init) ?? "нет")")
     }
+    t.check(ReadinessHistory.dayNumber(at: -20, in: -6 ... 0) == -6, "на короткой оси левее края это её первый день")
     // Размах данных с полосой 40…60, запас 10 % с каждой стороны.
-    let series = MetricSeries(metric: .variability, line: [0: 50], dots: [0: 40], band: MetricBand(low: 45, high: 60))
+    let series = MetricSeries(metric: .variability, daily: [0: 40], average: [0: 50], band: MetricBand(low: 45, high: 60))
     t.checkClose(series.scale?.lowerBound ?? .nan, 38, tolerance: tolerance, "низ шкалы")
     t.checkClose(series.scale?.upperBound ?? .nan, 62, tolerance: tolerance, "верх шкалы")
-    let single = MetricSeries(metric: .restingHeartRate, line: [0: 55], dots: [:], band: nil)
-    t.check(single.scale == 54 ... 56, "одно значение без полосы: шкала не вырождается")
+    // Наименьший размах 10 уд/мин и запас по 10 %: 55 ± 6. Те же 12 уд/мин для 54 и 56.
+    func pulse(_ daily: [Int: Double]) -> MetricSeries { MetricSeries(metric: .restingHeartRate, daily: daily, average: [:], band: nil) }
+    for daily in [[0: 55.0], [-1: 54, 0: 56]] {
+        let scale = pulse(daily).scale
+        t.checkClose(scale?.lowerBound ?? .nan, 49, tolerance: tolerance, "малый разброс, точек \(daily.count): низ шкалы")
+        t.checkClose(scale?.upperBound ?? .nan, 61, tolerance: tolerance, "малый разброс, точек \(daily.count): верх шкалы")
+    }
+    // Размах 20 больше наименьшего: 50…70 и по 2 сверху и снизу.
+    let wide = pulse([-1: 50, 0: 70]).scale
+    t.checkClose(wide?.lowerBound ?? .nan, 48, tolerance: tolerance, "большой разброс: низ шкалы")
+    t.checkClose(wide?.upperBound ?? .nan, 72, tolerance: tolerance, "большой разброс: верх шкалы")
+
+    let hrvScale = MetricSeries(metric: .variability, daily: [0: 50], average: [:], band: nil).scale
+    t.checkClose(hrvScale?.lowerBound ?? .nan, 38, tolerance: tolerance, "вариабельность: размах не меньше 20 мс")
+    let sleepScale = MetricSeries(metric: .sleep, daily: [0: 8], average: [:], band: nil).scale
+    t.checkClose(sleepScale?.lowerBound ?? .nan, 6.8, tolerance: tolerance, "сон: размах не меньше 2 ч")
+    // Среднее ниже всех видимых дней (в него вошли дни левее оси): пунктир не уходит за край.
+    let lowAverage = MetricSeries(metric: .variability, daily: [-1: 60, 0: 60], average: [-1: 40, 0: 60], band: nil).scale
+    t.checkClose(lowAverage?.lowerBound ?? .nan, 38, tolerance: tolerance, "шкала учитывает и среднее")
+
+    let labels = pulse([-4: 66, -3: 58, -2: 63, -1: 66, 0: 54]).extremes
+    t.check(labels?.highest == -1 && labels?.lowest == 0, "подписаны последний из двух дней с 66 и день с 54")
+    t.check(pulse([0: 55]).extremes == nil && pulse([-1: 55, 0: 55]).extremes == nil, "одно или одинаковые значения не подписываются")
+    t.check(pulse([-1: 55.1, 0: 55.4]).extremes == nil, "55,1 и 55,4 дали бы две подписи «55»: их нет")
 
     let scene = Scene()
     let dates = [scene.at(0, 23), scene.at(-6, 0, 10), scene.at(-7, 23, 50), scene.at(1, 1)]
@@ -277,7 +302,7 @@ private func panelTests(_ t: TestRunner) {
         let readiness = TodayReadiness(result: result, startedAt: result == nil ? nil : scene.day,
                                        now: scene.day, calendar: scene.calendar)
         return TodayPanel.resolve(isHealthAvailable: available, isLoading: loading, accessError: access,
-                                  readErrors: errors, readiness: readiness, result: result)
+                                  readErrors: errors, readiness: readiness, result: result, early: nil)
     }
     let cases: [(TodayPanel, TodayPanel, String)] = [
         (resolve(available: false, zoneResult), .unavailable, "«Здоровья» нет на устройстве"),
@@ -314,14 +339,38 @@ private func panelTests(_ t: TestRunner) {
                                        asleepIntervals: [], canRebuildPastZones: true, calendar: scene.calendar)
         .series[.variability]
     t.check(series?.band == nil, "полосы нормы нет")
-    t.check(series?.dots.keys.sorted() == [-12, -11, -10, -9, -8, -3, -1], "точки замеров есть и без зоны")
+    t.check(series?.daily.keys.sorted() == [-12, -11, -10, -9, -8, -3, -1], "точки замеров есть и без зоны")
     // exp(4 − 0,01) = 54,05.
-    t.check(series?.valueText(on: -1) == "54 мс за утро", "день без линии: \(series?.valueText(on: -1) ?? "ряда нет")")
+    t.check(series?.valueText(on: -1) == "54 мс", "день с замером: \(series?.valueText(on: -1) ?? "ряда нет")")
     t.check(series?.valueText(on: 0) == "нет данных", "день без замера: \(series?.valueText(on: 0) ?? "ряда нет")")
-    let dotsOnly = MetricSeries(metric: .variability, line: [:], dots: [-9: 50, -4: 52], band: nil)
-    t.check(dotsOnly.initialDay == -4, "линии нет: выбрана последняя точка, день \(dotsOnly.initialDay)")
-    let withLine = MetricSeries(metric: .variability, line: [-6: 50], dots: [-4: 52], band: nil)
-    t.check(withLine.initialDay == -6, "линия есть: выбран её последний день, \(withLine.initialDay)")
+    // Утром намерили 64, среднее за неделю 67: рядом со словом «сегодня» стоит 64.
+    let both = MetricSeries(metric: .variability, daily: [-1: 74, 0: 64], average: [-1: 68, 0: 67], band: nil)
+    t.check(both.valueText(on: 0) == "64 мс", "над графиком замер дня, а не среднее: \(both.valueText(on: 0))")
+    // Среднее есть и в день без замера, но выбирается день, в который замер был.
+    let withAverage = MetricSeries(metric: .variability, daily: [-9: 50, -4: 52], average: [-3: 51], band: nil)
+    t.check(withAverage.initialDay == -4, "выбран последний день с замером, а не со средним: \(withAverage.initialDay)")
+}
+
+// MARK: - Ось дней
+
+private func rangeTests(_ t: TestRunner) {
+    t.section("График: сколько дней на оси")
+    let scene = Scene()
+    func range(_ hrv: [HRVReading], _ resting: [RestingHeartRateReading] = [], _ sleep: [DateInterval] = []) -> ClosedRange<Int> {
+        scene.history(hrv, resting, sleep).visibleRange
+    }
+    t.check(range([]) == -6 ... 0, "данных нет: неделя")
+    t.check(range(scene.hrv(-3 ... 0, progression), scene.resting(-4 ... 0) { _ in 60 }) == -6 ... 0, "пять дней данных: неделя")
+    t.check(range(scene.hrv(-3 ... 0, progression), scene.resting(-8 ... 0) { _ in 60 }) == -8 ... 0,
+            "у пульса девять дней: ось от его первого дня, одна на все показатели")
+    t.check(range([], [], [scene.night(-10, hours: 7)]) == -10 ... 0, "только сон десять ночей назад")
+    t.check(range(scene.hrv(-42 ... 0, progression)) == -13 ... 0, "данных много: 14 дней, не больше")
+    // Дни −19…−15 на график не попадают, но среднее по ним есть ещё в дни −13…−11.
+    t.check(range(scene.hrv(-19 ... -15, progression)) == -13 ... 0, "одно среднее без замеров на оси тоже видно")
+    // По дням −19…−17 среднее есть только в день −13, линии из одной точки нет: рисовать нечего.
+    let lonely = scene.history(scene.hrv(-19 ... -17, progression))
+    t.check(lonely.series[.variability]?.average.count == 1 && lonely.series[.variability]?.scale == nil
+        && lonely.visibleRange == -6 ... 0, "одиночное среднее: «данных нет», а не пустой график")
 }
 
 // MARK: - 14. Причины, черты, слова
@@ -394,14 +443,18 @@ private func reasonTests(_ t: TestRunner) {
         (ReadinessMetric.variability.valueText(45.6), "46 мс"),
         (ReadinessMetric.restingHeartRate.valueText(56.2), "56 уд/мин"),
         (ReadinessMetric.sleep.valueText(7.5), "7 ч 30 мин"),
-        (MetricSeries(metric: .variability, line: [:], dots: [:], band: MetricBand(low: 40, high: 50)).caption(),
-         "линия: среднее за 7 дней"),
-        (MetricSeries(metric: .variability, line: [:], dots: [:], band: nil).caption(),
-         "линия: среднее за 7 дней, личной нормы пока нет"),
-        (MetricSeries(metric: .restingHeartRate, line: [:], dots: [:], band: MetricBand(low: 53.1, high: 57.8)).caption(),
+        (MetricSeries(metric: .variability, daily: [0: 45], average: [-1: 44, 0: 45], band: MetricBand(low: 40, high: 50)).caption(),
+         "пунктир: среднее за 7 дней, ваша норма 40-50"),
+        (MetricSeries(metric: .variability, daily: [0: 45], average: [-1: 44, 0: 45], band: nil).caption(),
+         "пунктир: среднее за 7 дней, личной нормы пока нет"),
+        (MetricSeries(metric: .variability, daily: [0: 45], average: [0: 45], band: nil).caption(), "личной нормы пока нет"),
+        (MetricSeries(metric: .variability, daily: [0: 45.6], average: [:], band: nil).labelText(on: 0) ?? "нет", "46"),
+        (MetricSeries(metric: .sleep, daily: [0: 7.5], average: [:], band: nil).labelText(on: 0) ?? "нет", "7 ч 30 мин"),
+        (MetricSeries(metric: .sleep, daily: [0: 7.5], average: [:], band: nil).labelText(on: -1) ?? "нет", "нет"),
+        (MetricSeries(metric: .restingHeartRate, daily: [:], average: [:], band: MetricBand(low: 53.1, high: 57.8)).caption(),
          "ваша норма 53-58"),
-        (MetricSeries(metric: .restingHeartRate, line: [:], dots: [:], band: nil).caption(), "личной нормы пока нет"),
-        (MetricSeries(metric: .sleep, line: [:], dots: [:], band: nil).caption(), "нужно от 7 часов"),
+        (MetricSeries(metric: .restingHeartRate, daily: [:], average: [:], band: nil).caption(), "личной нормы пока нет"),
+        (MetricSeries(metric: .sleep, daily: [:], average: [:], band: nil).caption(), "нужно от 7 часов"),
     ]
     for (actual, expected) in weights {
         t.check(actual == expected, "текст: «\(actual)»")
@@ -416,7 +469,7 @@ private func emptyTests(_ t: TestRunner) {
     t.check(history.zones.isEmpty, "пустые входы: зон нет")
     for metric in ReadinessMetric.allCases {
         let series = history.series[metric]
-        t.check(series?.line.isEmpty == true && series?.dots.isEmpty == true && series?.segments.isEmpty == true
+        t.check(series?.daily.isEmpty == true && series?.average.isEmpty == true && series?.dailySegments.isEmpty == true
             && series?.lastDay == nil && series?.scale == nil, "\(metric.rawValue): ряд пуст, шкалы нет")
     }
     t.check(history.series[.variability]?.band == nil && history.series[.restingHeartRate]?.band == nil, "без нормы полос нет")

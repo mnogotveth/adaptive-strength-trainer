@@ -190,8 +190,8 @@ enum ReadinessCalculator {
         }
 
         // 3.6. Сон: ночь D и ночь D−1.
-        let lastNight = ReadinessDays.asleepSeconds(night: 0, intervals: asleepIntervals, day: day, calendar: calendar)
-        let previousNight = ReadinessDays.asleepSeconds(night: -1, intervals: asleepIntervals, day: day, calendar: calendar)
+        let lastNight = ReadinessDays.nightSleepSeconds(night: 0, intervals: asleepIntervals, day: day, calendar: calendar)
+        let previousNight = ReadinessDays.nightSleepSeconds(night: -1, intervals: asleepIntervals, day: day, calendar: calendar)
         let sufficiency = sleepSufficiency(last: lastNight, previous: previousNight, parameters: parameters)
 
         // 3.7. Итоговая зона. Одна ночь ≤ 6 ч делает зону не выше жёлтой; две такие ночи подряд

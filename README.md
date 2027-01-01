@@ -27,6 +27,7 @@
 | Отдых | Время по рекомендациям ACSM, внутри диапазона решает восстановление пульса | [watch-guidance.md](docs/defense/watch-guidance.md) |
 | Подбор веса | Одно касание после подхода: запас повторений 0, 1-2 или 3+. По нему меняется вес следующего подхода и план, шаг 2,5 кг | [load-adjustment.md](docs/defense/load-adjustment.md), [plan-update.md](docs/defense/plan-update.md) |
 | Запись датчиков | Движение 100 Гц, пульс, подходы и события в CSV для исследования | [recording-format.md](docs/defense/recording-format.md) |
+| Исследование | Одна команда читает записи и пишет отчёт: можно ли по темпу и пульсу предсказать запас повторений, связана ли готовность с результатом, точность счёта. Мало данных: вывода нет | [research-analysis.md](docs/defense/research-analysis.md) |
 | Каталог | 30 упражнений с техникой и свои упражнения | [exercise-catalog.md](docs/defense/exercise-catalog.md) |
 
 ## Как устроено
@@ -47,19 +48,27 @@ flowchart LR
 | [`Shared/`](Shared) | общая логика: готовность, счёт повторений, темп, вес, программа, формат записи |
 | [`Watch/`](Watch) | приложение для Apple Watch (watchOS 10+) |
 | [`iOS/`](iOS) | приложение для iPhone (iOS 17+) |
-| [`SelfTest/`](SelfTest) | самотест общей логики |
+| [`Research/`](Research) | расчёты для исследовательской части, запускаются на Mac |
+| [`SelfTest/`](SelfTest) | самотест общей логики и расчётов |
 | [`docs/defense/`](docs/defense) | объяснение каждой части: как работает, почему так, как проверено |
 | [`docs/research/`](docs/research) | источники: статьи, документация Apple, лицензии |
-| [`scripts/`](scripts) | самотест, проверка приложений, установка на часы |
+| [`scripts/`](scripts) | самотест, расчёты, проверка приложений, установка на часы |
 
 ## Запуск
 
 Нужны macOS с Xcode 16.4 и [XcodeGen](https://github.com/yonaskolb/XcodeGen) 2.48+.
 
-Самотест (3094 проверки, ни часы, ни телефон не нужны):
+Самотест (3354 проверки, ни часы, ни телефон не нужны):
 
 ```bash
 ./scripts/selftest.sh
+```
+
+Расчёты для исследования, на искусственных данных или по папке с записями:
+
+```bash
+./scripts/research.sh --demo
+./scripts/research.sh ПАПКА
 ```
 
 Приложения:

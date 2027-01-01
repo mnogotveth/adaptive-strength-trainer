@@ -34,6 +34,7 @@ enum ReadinessInput {
         var start: Date
         var end: Date
         var isAsleep: Bool
+        var origin = SampleOrigin.watch
     }
 
     /// Счётчики для раздела «Данные за период»: по ним видно, какой вход пуст и почему.
@@ -125,7 +126,7 @@ enum ReadinessInput {
     /// Интервалы сна для расчёта: только сон и только с положительной длительностью.
     /// Отбор до создания `DateInterval`: его инициализатор аварийно завершает программу
     /// при end < start, а такой образец в чужих данных исключить нельзя.
-    /// Пересечения источников не снимаются: это делает расчёт (`IntervalUnion`).
+    /// Какому источнику верить, решает `sleepIntervals`, пересечения снимает `IntervalUnion`.
     static func asleepIntervals(_ spans: [SleepSpan]) -> [DateInterval] {
         spans
             .filter { $0.isAsleep && $0.end > $0.start }
@@ -182,7 +183,7 @@ enum ReadinessInput {
         let resting = restingHeartRate
             .filter { $0.value.isFinite && $0.value > 0 }
             .map { RestingHeartRateReading(date: $0.date, bpm: $0.value) }
-        let asleep = asleepIntervals(sleep)
+        let asleep = sleepIntervals(sleep, day: day, calendar: calendar)
 
         let tally = Tally(seriesFound: seriesFound, seriesChosen: series.count, seriesFailed: failed,
                           seriesReliable: reliable, seriesUnreliable: unreliable, rmssdDays: rmssdDays.count,

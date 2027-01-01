@@ -8,6 +8,7 @@ func runWatchPanelTests(_ t: TestRunner) {
     markReasonTests(t)
     markFromCalculatorTests(t)
     markStorageTests(t)
+    readinessNumbersTests(t)
     restTraceTests(t)
     restTraceLimitTests(t)
     restChartTests(t)
@@ -231,6 +232,79 @@ private func markStorageTests(_ t: TestRunner) {
         t.check(future != json, "данные: уровень в тексте действительно заменён")
         let read = try PlanJSON.decode(DayAssignment.self, from: Data(future.utf8))
         t.check(read.readinessMarks == nil && read.exercises == marked.exercises, "незнакомый уровень: план прочитан, кружков нет")
+    } catch {
+        t.check(false, "запись или чтение прерваны ошибкой: \(error)")
+    }
+}
+
+/// Числа готовности: расчёт на iPhone → задание → часы → events.csv → чтение для исследования.
+private func readinessNumbersTests(_ t: TestRunner) {
+    t.section("Готовность в записи тренировки: от расчёта до events.csv")
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "UTC")!
+    let plain = assignment()
+    let now = plain.createdAt.addingTimeInterval(3600)
+    let yellow = TodayReadiness.zone(.yellow, multiplier: 0.75)
+    let full = plain.withNumbers(from: result(hrv: -0.756, resting: 0.3, sleep: 6.6), today: yellow)
+    let expected = Recording.ReadinessStamp(zone: .yellow, multiplier: 0.75, hrvDeviationSD: -0.76,
+                                            restingHeartRateDeviationSD: 0.3, sleepHours: 6.6)
+    t.check(full.readinessStamp(now: now, calendar: calendar) == expected, "числа дошли, округлены до двух знаков")
+
+    // Дни выше нормы различаются: у кружков место обрезано краем полосы.
+    let high = [0.8, 1.6].map { plain.withMarks(from: result(hrv: $0)).withNumbers(from: result(hrv: $0), today: yellow) }
+    t.check(high[0].readinessMarks?[.variability] == high[1].readinessMarks?[.variability]
+                && high.map(\.readinessNumbers?.hrvDeviationSD) == [0.8, 1.6],
+            "вариабельность +0,8 и +1,6 SD: кружки одинаковы, числа разные")
+
+    t.check(full.hasSameContent(as: plain.withNumbers(from: result(hrv: -0.757, resting: 0.3, sleep: 6.6), today: yellow))
+                && !full.hasSameContent(as: plain.withNumbers(from: result(hrv: -0.5, resting: 0.3, sleep: 6.6), today: yellow)),
+            "разница в тысячных новой отправки на часы не вызывает, заметная вызывает")
+
+    // Норма ещё не набралась: расчёт сегодня был, зоны нет.
+    let some = result(hrv: -0.75, resting: 0.3, sleep: 6.6)
+    let gathering = ReadinessResult(day: some.day, status: .insufficientData, loadMultiplier: 1, hrv: some.hrv,
+                                    restingHeartRate: some.restingHeartRate, sleep: some.sleep, reasons: [])
+    var noZone = plain.withoutReadiness
+    noZone = noZone.withNumbers(from: gathering, today: .insufficientData)
+    t.check(noZone.readinessStamp(now: now, calendar: calendar)?.detail == "zone=none;multiplier=1.00;rhr_sd=0.30;sleep_h=6.60",
+            "норма набирается: zone=none, hrv_sd нет, остальное есть")
+    t.check(plain.withoutReadiness.withNumbers(from: some, today: .notCalculated)
+                .readinessStamp(now: now, calendar: calendar) == nil, "сегодня не считали: вчерашний итог не пишется")
+
+    let next = now.addingTimeInterval(86_400)
+    t.check(full.readinessStamp(now: next, calendar: calendar) == nil && full.withoutReadiness.readinessNumbers == nil,
+            "на другой день готовность из задания не берётся")
+    t.check(plain.readinessStamp(now: now, calendar: calendar) == .init(zone: .yellow, multiplier: 0.75),
+            "iPhone со старым приложением: зона и множитель есть, чисел нет")
+
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("readiness-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    do {
+        let data = try PlanJSON.encode(full)
+        let back = try PlanJSON.decode(DayAssignment.self, from: data)
+        t.check(String(decoding: data, as: UTF8.self).contains("\"readiness_data\"") && full.formatVersion == 1 && back == full,
+                "задание с числами: версия 1, туда и обратно то же самое")
+        t.check(try JSONDecoder().decode(OldAssignment.self, from: data).exercises.first?.weight_kg == 60,
+                "старые часы ключ readiness_data пропускают")
+        let broken = String(decoding: data, as: UTF8.self).replacingOccurrences(of: "-0.76", with: "\"много\"")
+        let read = try PlanJSON.decode(DayAssignment.self, from: Data(broken.utf8))
+        t.check(read.readinessNumbers == nil && read.exercises == full.exercises, "числа испорчены: план прочитан, чисел нет")
+
+        func events(_ stamp: Recording.ReadinessStamp?) throws -> [Recording.EventRow] {
+            let recorder = WatchFlow.SessionRecorder(sessionsRoot: root)
+            var info = WatchFlow.SessionStart(sessionID: UUID(), date: now, systemUptime: 100,
+                                              timeZone: calendar.timeZone, batteryLevel: 1)
+            info.readiness = stamp
+            try recorder.start(info)
+            let summary = try recorder.finish(date: now.addingTimeInterval(5), uptime: 105, batteryLevel: 1)
+            let file = root.appendingPathComponent(summary.folderName).appendingPathComponent(Recording.FileName.events)
+            return try Recording.parseCSV(Recording.EventRow.self, from: Data(contentsOf: file))
+        }
+        let written = try events(full.readinessStamp(now: now, calendar: calendar))
+        t.check(written.map(\.event) == ["session_start", "readiness", "session_end"] && written[1].t == 0,
+                "в events.csv: \(written.map(\.event).joined(separator: ", "))")
+        t.check(Recording.readinessStamp(in: written) == expected, "расчёт для исследования читает то же самое")
+        t.check(try events(nil).map(\.event) == ["session_start", "session_end"], "готовность неизвестна: события нет")
     } catch {
         t.check(false, "запись или чтение прерваны ошибкой: \(error)")
     }

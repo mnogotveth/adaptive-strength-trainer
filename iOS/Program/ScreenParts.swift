@@ -18,6 +18,7 @@ struct AirScroll<Content: View>: View {
                 .padding(.horizontal, Theme.screenMargin)
                 .padding(.top, isTab ? 50 : 12)
                 .padding(.bottom, 32)
+                .fitsScreenWidth()
         }
         .defaultScrollAnchor(demoAnchor)
         .scrollDismissesKeyboard(.interactively)

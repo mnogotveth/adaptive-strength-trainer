@@ -9,6 +9,8 @@ enum TodayPanel: Sendable, Equatable {
     case zone(ReadinessZone)
     /// Норма набирается: дней в ней сейчас и сколько нужно.
     case gathering(days: Int, required: Int)
+    /// Норма набирается, но предварительная зона уже есть. На веса она не влияет.
+    case early(ReadinessZone, days: Int, required: Int)
     case noZone(ReadinessReason)
     case failed(String)
     case loading
@@ -17,14 +19,18 @@ enum TodayPanel: Sendable, Equatable {
     /// Порядок проверок важен, первая подошедшая побеждает. Готовая зона стоит раньше загрузки
     /// и ошибки: неудачное обновление не повод прятать сегодняшний итог.
     static func resolve(isHealthAvailable: Bool, isLoading: Bool, accessError: String?, readErrors: [String],
-                        readiness: TodayReadiness, result: ReadinessResult?) -> TodayPanel {
+                        readiness: TodayReadiness, result: ReadinessResult?,
+                        early: ReadinessResult?) -> TodayPanel {
         guard isHealthAvailable else { return .unavailable }
         switch readiness {
         case .zone(let zone, _):
             return .zone(zone)
         case .insufficientData:
             let reason = result?.reasons.first ?? .hrvNoData
-            if case let .hrvCalibrating(days, required) = reason { return .gathering(days: days, required: required) }
+            if case let .hrvCalibrating(days, required) = reason {
+                if case .zone(let zone) = early?.status { return .early(zone, days: days, required: required) }
+                return .gathering(days: days, required: required)
+            }
             // Замеров нет, потому что чтение упало: говорить «данных нет» было бы неправдой.
             if reason == .hrvNoData, let error = readErrors.first { return .failed(error) }
             return .noZone(reason)
@@ -39,7 +45,7 @@ enum TodayPanel: Sendable, Equatable {
     /// человек уже видит свои дни, только без полосы нормы.
     var showsChart: Bool {
         switch self {
-        case .zone, .gathering, .noZone: true
+        case .zone, .gathering, .early, .noZone: true
         case .unavailable, .failed, .loading, .notCalculated: false
         }
     }
@@ -135,10 +141,6 @@ extension ReadinessMetric {
         }
     }
 
-    /// Заголовок графика. Линия вариабельности это среднее за неделю, и оно есть даже в день без
-    /// замера: под заголовком «Вариабельность» слова «46 мс, сегодня» обещали бы сегодняшний замер.
-    var chartTitle: String { self == .variability ? tileTitle() : title }
-
     /// «46 мс», «56 уд/мин», «7 ч 30 мин». Вход в единицах графика (сон в часах).
     func valueText(_ value: Double) -> String {
         switch self {
@@ -150,28 +152,36 @@ extension ReadinessMetric {
 }
 
 extension MetricSeries {
-    /// День, выбранный сначала: последний на линии, без линии последняя точка.
-    var initialDay: Int { lastDay ?? dots.keys.max() ?? 0 }
+    /// День, выбранный сначала: последний со значением.
+    var initialDay: Int { lastDay ?? 0 }
 
-    /// Значение дня. Линии вариабельности нужно 3 дня из 7: если их нет, а замер в этот день был,
-    /// показываем сам замер и говорим, что это одно утро, а не среднее.
+    /// Значение самого дня, а не среднее: рядом написано, какой это день.
     func valueText(on day: Int) -> String {
-        if let value = line[day] { return metric.valueText(value) }
-        if let value = dots[day] { return "\(metric.valueText(value)) за утро" }
-        return "нет данных"
+        daily[day].map(metric.valueText) ?? "нет данных"
     }
 
-    /// Подпись под графиком: что значит линия или полоса.
+    /// Число у точки на графике, без единицы: она стоит в значении над графиком.
+    func labelText(on day: Int) -> String? {
+        guard let value = daily[day] else { return nil }
+        return metric == .sleep ? metric.valueText(value) : ReadinessReason.number(value, digits: 0)
+    }
+
+    /// Подпись под графиком: что значит пунктир или полоса.
     func caption(parameters: ReadinessParameters = .standard) -> String {
         switch metric {
         case .variability:
-            return "линия: среднее за \(PlanText.days(parameters.hrvWindow.currentDays))"
-                + (band == nil ? ", личной нормы пока нет" : "")
+            // Пока среднего нет на графике, обещать пунктир нельзя.
+            guard !averageSegments.isEmpty else { return normText }
+            return "пунктир: среднее за \(PlanText.days(parameters.hrvWindow.currentDays)), \(normText)"
         case .restingHeartRate:
-            guard let band, let high = band.high else { return "личной нормы пока нет" }
-            return "ваша норма \(ReadinessReason.number(band.low, digits: 0))-\(ReadinessReason.number(high, digits: 0))"
+            return normText
         case .sleep:
             return "нужно от \(WeightText.kilograms(parameters.sleepEnoughHours)) часов"
         }
+    }
+
+    private var normText: String {
+        guard let band, let high = band.high else { return "личной нормы пока нет" }
+        return "ваша норма \(ReadinessReason.number(band.low, digits: 0))-\(ReadinessReason.number(high, digits: 0))"
     }
 }

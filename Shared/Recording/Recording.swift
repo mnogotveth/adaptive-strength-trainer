@@ -86,6 +86,10 @@ enum Recording {
         /// Таймер закончил отдых. detail: `set=3;reason=pulse;rest_s=75` (или reason=time),
         /// set это подход, после которого отдыхали.
         case restEnd = "rest_end"
+        /// Готовность на утро тренировки, один раз за сеанс (`ReadinessStamp`).
+        /// Нужна исследованию: по весам подходов зелёный день от дня без оценки не отличить.
+        /// Пишется сразу после session_start, если часы знают сегодняшнюю готовность.
+        case readiness = "readiness"
         /// detail: active, inactive или background (`AppState`).
         case appState = "app_state"
         /// detail: состояние HKWorkoutSession (not_started, prepared, running,

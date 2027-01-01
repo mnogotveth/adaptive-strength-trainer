@@ -158,6 +158,7 @@ func runReadinessTests(_ t: TestRunner) {
     let p = Probe(t)
     testIntervalUnion(p)
     testNights(p)
+    testMainSleep(p)
     testCalendarDays(p)
     testDailyValues(p)
     testWindows(p)
@@ -240,6 +241,37 @@ private func testNights(_ p: Probe) {
             "ночь 0 из пересекающихся интервалов: длительность объединения, с")
     p.equal(ReadinessDays.asleepSeconds(night: 0, intervals: Array(overlapping.reversed()), day: s.day, calendar: s.calendar),
             27_000, "те же интервалы в обратном порядке, с")
+}
+
+/// Ночь отдельно от дневного сна, неполная запись это «нет данных».
+private func testMainSleep(_ p: Probe) {
+    let s = p.scene
+    p.t.section("Готовность: дневной сон и неполная ночь")
+    func night(_ intervals: [DateInterval], _ number: Int = 0) -> TimeInterval? {
+        ReadinessDays.nightSleepSeconds(night: number, intervals: intervals, day: s.day, calendar: s.calendar)
+    }
+    let short = s.interval(0, 1, to: 0, 6, 30)   // 5,5 ч
+    let nap = s.interval(-1, 14, to: -1, 16)     // 2 ч, по правилу 12:00 относится к той же ночи
+    p.equal(night([nap, short]), 19_800, "ночь 5 ч 30 мин и 2 ч днём накануне: дневной сон не прибавлен, с")
+    p.equal(night([short, s.interval(0, 11, to: 0, 11, 50)]), 19_800, "сон в 11:00 после ночи: не прибавлен, с")
+    // Проснулся в 02:00, уснул в 05:00: перерыв ровно 3 ч это ещё одна ночь, на минуту больше уже две.
+    let first = s.interval(-1, 22, to: 0, 2)     // 4 ч
+    p.equal(night([first, s.interval(0, 5, to: 0, 8)]), 25_200, "перерыв ровно 3 ч: одна ночь 4 + 3 ч, с")
+    p.equal(night([first, s.interval(0, 5, 1, to: 0, 8, 1)]), 14_400, "перерыв 3 ч 1 мин: берётся длинный блок 4 ч, с")
+    p.equal(night([s.interval(0, 1, to: 0, 4)]), 10_800, "запись ровно 3 ч: ночь есть, с")
+    p.equal(night([s.interval(0, 1, to: 0, 3, 59)]), nil, "запись 2 ч 59 мин: неполная, данных нет")
+    p.equal(night([nap]), nil, "только дневной сон: ночи нет")
+    p.equal(night([]), nil, "ничего: ночи нет")
+
+    // Расчёт целиком: сумма 7 ч 30 мин скрыла бы недосып, а снятые часы выглядели бы недосыпом.
+    func assess(_ intervals: [DateInterval]) -> SleepFactor {
+        ReadinessCalculator.assess(day: s.day, hrv: [], restingHeartRate: [], asleepIntervals: intervals,
+                                   calendar: s.calendar).sleep
+    }
+    p.equal(assess([nap, short]).sufficiency, .deprived, "индекс: 5,5 ч ночью и 2 ч днём это недосып")
+    p.equal(assess([s.interval(-1, 23, to: 0, 1)]).sufficiency, .noData, "индекс: часы сели в 01:00, данных нет, а не недосып")
+    let before = s.interval(-2, 23, to: -1, 1)
+    p.equal(assess([before, short]).sufficiency, .deprived, "индекс: неполная прошлая ночь не делает недосып вторым подряд")
 }
 
 // MARK: - 5.3 Дни по календарю
@@ -1040,7 +1072,7 @@ private func testTexts(_ p: Probe) {
         (.restingHRNotEnoughData, "Пульс покоя: мало данных, не учитывается"),
         (.restingHRNormal(bpm: 62, normBpm: 60), "Пульс покоя 62 уд/мин, в норме"),
         (.restingHRElevated(bpm: 63, normBpm: 60, deviationSD: 1.5), "Пульс покоя 63 уд/мин, выше обычного (60)"),
-        (.sleepNoData, "Сон: нет данных за ночь"),
+        (.sleepNoData, "Сон: целой записи за ночь нет"),
         (.sleepEnough(seconds: 25_200), "Сон 7 ч"),
         (.sleepEnough(seconds: 3599), "Сон 1 ч"),
         (.sleepShort(seconds: 23_400), "Сон 6 ч 30 мин, меньше рекомендуемого"),

@@ -105,7 +105,7 @@ extension Recording {
     }
 
     /// Пояснение события вида `set=3;kind=work`. nil, если это не пары.
-    private static func eventValues(_ detail: String) -> [String: String]? {
+    static func eventValues(_ detail: String) -> [String: String]? {
         var values: [String: String] = [:]
         for pair in detail.split(separator: ";") {
             guard let mark = pair.firstIndex(of: "=") else { return nil }

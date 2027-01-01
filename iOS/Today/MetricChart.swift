@@ -1,4 +1,4 @@
-// График показателя готовности за 14 дней на «Сегодня»: линия, полоса нормы, выбранный день.
+// График показателя готовности на «Сегодня»: дни, среднее пунктиром, полоса нормы, выбранный день.
 // Ряды готовит Shared/Readiness/ReadinessHistory.swift, здесь только рисование.
 // Собирается в Xcode 16.4; на устройстве проверено только то, что записано в docs/STATUS.md.
 
@@ -16,16 +16,22 @@ struct MetricChart: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             if let series = history.series[metric] {
-                // У пульса покоя сегодняшнего значения утром обычно нет: Apple пишет его позже.
+                let range = history.visibleRange
+                // Сегодняшнего значения может ещё не быть: тогда выбран последний день с данными.
                 let initialDay = series.initialDay
                 let day = selectedDay ?? initialDay
                 VStack(alignment: .leading, spacing: 14) {
-                    SectionTitle(title: metric.chartTitle, note: note(series, day))
+                    SectionTitle(title: metric.title, note: note(series, day))
                     if let scale = series.scale {
-                        MetricPlot(series: series, scale: scale, day: day, isDimmed: day != initialDay) {
-                            selectedDay = $0
+                        VStack(spacing: 6) {
+                            MetricPlot(series: series, scale: scale, range: range, day: day, isDimmed: day != initialDay) {
+                                selectedDay = $0
+                            }
+                            DayLabels(range: range, day: day, now: now)
                         }
-                        footer(series)
+                        Text(verbatim: series.caption())
+                            .font(.footnote)
+                            .foregroundStyle(Theme.secondaryText)
                     } else {
                         Text("За \(PlanText.days(ReadinessHistory.chartDays)) данных нет")
                             .foregroundStyle(Theme.secondaryText)
@@ -33,13 +39,13 @@ struct MetricChart: View {
                     }
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: "\(metric.chartTitle), график за \(PlanText.days(ReadinessHistory.chartDays))"))
+                .accessibilityLabel(Text(verbatim: "\(metric.title), график за \(PlanText.days(range.count))"))
                 .accessibilityValue(Text(verbatim: series.scale == nil
                     ? "данных нет" : "\(series.valueText(on: day)), \(dayText(day)), \(series.caption())"))
                 .accessibilityAdjustableAction { direction in
                     switch direction {
-                    case .increment: selectedDay = ReadinessHistory.dayNumber(at: Double(day + 1))
-                    case .decrement: selectedDay = ReadinessHistory.dayNumber(at: Double(day - 1))
+                    case .increment: selectedDay = ReadinessHistory.dayNumber(at: Double(day + 1), in: range)
+                    case .decrement: selectedDay = ReadinessHistory.dayNumber(at: Double(day - 1), in: range)
                     @unknown default: break
                     }
                 }
@@ -62,99 +68,124 @@ struct MetricChart: View {
     private func dayText(_ day: Int) -> String {
         day == 0 ? "сегодня" : DayName.day(DayName.date(day, from: now))
     }
+}
 
-    private func footer(_ series: MetricSeries) -> some View {
-        let first = DayName.short(DayName.date(ReadinessHistory.chartRange.lowerBound, from: now))
-        let last = DayName.short(now)
-        // Не поместилось в строку: подпись отдельно, даты под ней.
-        return ViewThatFits(in: .horizontal) {
-            HStack {
-                Text(verbatim: first)
-                Spacer(minLength: 8)
-                Text(verbatim: series.caption())
-                Spacer(minLength: 8)
-                Text(verbatim: last)
-            }
-            .lineLimit(1)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(verbatim: first)
-                    Spacer(minLength: 8)
-                    Text(verbatim: last)
-                }
-                Text(verbatim: series.caption())
+/// Дни под графиком. Столбцы той же ширины, что и дни на оси, поэтому подпись стоит под точкой.
+private struct DayLabels: View {
+    let range: ClosedRange<Int>
+    let day: Int
+    let now: Date
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(range, id: \.self) { item in
+                Text(verbatim: text(item))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(item == day ? .white : Theme.secondaryText)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
             }
         }
-        .font(.footnote)
-        .foregroundStyle(Theme.secondaryText)
+        // До 14 столбцов: крупнее подписи налезли бы друг на друга, а выбранный день есть в заголовке.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    /// За неделю хватает дня недели. На оси длиннее он повторяется, там число месяца.
+    private func text(_ item: Int) -> String {
+        let date = DayName.date(item, from: now)
+        return range.count <= ReadinessHistory.weekDays
+            ? DayName.weekday(date) : String(ReadinessModel.calendarNow().component(.day, from: date))
     }
 }
 
 private struct MetricPlot: View {
     let series: MetricSeries
     let scale: ClosedRange<Double>
+    let range: ClosedRange<Int>
     let day: Int
     /// Человек смотрит на другой день: линия отступает, значение выходит вперёд.
     let isDimmed: Bool
     let select: (Int) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Поля по бокам, чтобы крайние точки не обрезались.
-    private static let sides = Double(ReadinessHistory.chartRange.lowerBound) - 0.35 ... 0.35
+    /// По полдня с боков: у каждого дня свой столбец, как у подписей под графиком.
+    private var domain: ClosedRange<Double> { Double(range.lowerBound) - 0.5 ... Double(range.upperBound) + 0.5 }
+
+    private var accent: Color { Theme.accent.opacity(isDimmed ? 0.42 : 1) }
 
     var body: some View {
         Chart {
             if let band = series.band {
-                RectangleMark(xStart: .value("", Self.sides.lowerBound), xEnd: .value("", Self.sides.upperBound),
+                RectangleMark(xStart: .value("", domain.lowerBound), xEnd: .value("", domain.upperBound),
                               yStart: .value("", band.low), yEnd: .value("", band.high ?? scale.upperBound))
                     .foregroundStyle(LinearGradient(colors: [Theme.accent.opacity(0.17), Theme.accent.opacity(0.05)],
                                                     startPoint: .top, endPoint: .bottom))
                     .cornerRadius(10)
             }
-            ForEach(series.dots.sorted { $0.key < $1.key }, id: \.key) { item in
-                PointMark(x: .value("День", Double(item.key)), y: .value("Значение", item.value))
-                    .symbol { Circle().fill(Theme.secondaryText.opacity(0.55)).frame(width: 5, height: 5) }
-            }
-            // Отдельная серия на каждый кусок: иначе линия прошла бы через дни без данных.
-            ForEach(series.segments, id: \.first) { segment in
-                ForEach(segment, id: \.self) { item in
-                    if let value = series.line[item] {
-                        if segment.count > 1 {
-                            // Монотонная кривая не выходит за значения точек, обычная гладкая
-                            // нарисовала бы пики, которых не было.
-                            LineMark(x: .value("День", Double(item)), y: .value("Значение", value),
-                                     series: .value("Кусок", segment[0]))
-                                .interpolationMethod(.monotone)
-                                .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round))
-                                .foregroundStyle(Theme.accent.opacity(isDimmed ? 0.42 : 1))
-                        } else {
-                            // Линии из одной точки не видно.
-                            PointMark(x: .value("День", Double(item)), y: .value("Значение", value))
-                                .symbol {
-                                    Circle().fill(Theme.accent.opacity(isDimmed ? 0.42 : 1)).frame(width: 6, height: 6)
-                                }
-                        }
-                    }
-                }
-            }
+            lines(series.averageSegments, series.average, name: "Среднее",
+                  style: StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: [4, 5]), color: Theme.secondaryText.opacity(0.8))
+            // Отрезки прямые: точек мало, и сглаживание рисовало бы волну, которой в данных нет.
+            lines(series.dailySegments, series.daily, name: "День",
+                  style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round), color: accent)
             RuleMark(x: .value("День", Double(day)))
                 .lineStyle(StrokeStyle(lineWidth: 1))
                 .foregroundStyle(.white.opacity(0.22))
-            if let value = series.line[day] {
+            ForEach(series.daily.sorted { $0.key < $1.key }, id: \.key) { item in
+                PointMark(x: .value("День", Double(item.key)), y: .value("Значение", item.value))
+                    .symbol { Circle().fill(accent).frame(width: 6, height: 6) }
+            }
+            if let value = series.daily[day] {
                 PointMark(x: .value("День", Double(day)), y: .value("Значение", value))
                     .symbol { SelectedChartDot() }
             }
+            if let extremes = series.extremes {
+                label(extremes.highest, .top)
+                label(extremes.lowest, .bottom)
+            }
         }
-        .chartXScale(domain: Self.sides)
-        .chartYScale(domain: scale)
+        .chartXScale(domain: domain)
+        // Сверху и снизу место под числа у крайних точек.
+        .chartYScale(domain: scale, range: .plotDimension(padding: 14))
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
         .chartLegend(.hidden)
-        .chartTouch(domain: Self.sides) { x in
-            if let day = ReadinessHistory.dayNumber(at: x) { select(day) }
+        .chartTouch(domain: domain) { x in
+            if let day = ReadinessHistory.dayNumber(at: x, in: range) { select(day) }
         }
-        .frame(height: 130)
+        .frame(height: 150)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isDimmed)
+    }
+
+    /// Отдельная серия на каждый кусок: иначе линия прошла бы через дни без данных.
+    private func lines(_ segments: [[Int]], _ values: [Int: Double], name: String, style: StrokeStyle,
+                       color: Color) -> some ChartContent {
+        ForEach(segments, id: \.first) { segment in
+            ForEach(segment, id: \.self) { item in
+                if let value = values[item] {
+                    LineMark(x: .value("День", Double(item)), y: .value("Значение", value),
+                             series: .value("Кусок", "\(name) \(segment[0])"))
+                        .lineStyle(style)
+                        .foregroundStyle(color)
+                }
+            }
+        }
+    }
+
+    /// Число у крайней точки: заменяет ось Y, по двум числам виден размах.
+    /// У выбранного дня его нет: оно уже стоит над графиком, а здесь его перечеркнула бы черта.
+    @ChartContentBuilder
+    private func label(_ item: Int, _ position: AnnotationPosition) -> some ChartContent {
+        if item != day, let value = series.daily[item], let text = series.labelText(on: item) {
+            PointMark(x: .value("День", Double(item)), y: .value("Значение", value))
+                .symbolSize(0)
+                .annotation(position: position, spacing: 6,
+                            overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
+                    Text(verbatim: text)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(Theme.secondaryText)
+                        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                }
+        }
     }
 }
 

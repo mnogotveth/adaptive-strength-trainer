@@ -17,3 +17,12 @@
 
 - За сколько сон и вариабельность доходят от SE 1-го поколения до iPhone. Измерить: отчёт «Здоровье» сразу после подъёма и через час.
 - Отдаёт ли запрос с якорем изменения сразу после синхронизации и продолжает ли работать после возврата приложения. Поэтому слежение запускается заново при каждом возврате, а возврат ещё и сам проверяет возраст итога.
+
+## Источники образцов (01.01.2027)
+
+| Факт | Источник | Надёжность |
+|---|---|---|
+| У часов `bundleIdentifier` вида `com.apple.health.<UUID>`, `productType` вида `Watch6,1` | [форум Apple, тема 799882](https://developer.apple.com/forums/thread/799882) и соседние, по выдержкам поиска | один пример с форума, не документация |
+| `productType` бывает nil у старых образцов | [HKSourceRevision.productType](https://developer.apple.com/documentation/healthkit/hksourcerevision/producttype) | документация |
+| Ручной ввод помечен ключом `HKMetadataKeyWasUserEntered` | [документация](https://developer.apple.com/documentation/HealthKit/HKMetadataKeyWasUserEntered) | документация; мы ключ не читаем |
+| Ручной ввод приходит от `com.apple.Health` | нет | не подтверждено, сверить на iPhone |

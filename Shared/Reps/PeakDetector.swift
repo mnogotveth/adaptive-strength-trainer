@@ -17,7 +17,12 @@ struct PeakDetectorParameters: Sendable, Equatable {
     var rearmThreshold: Double = 0.02
     /// Доля от последнего лепестка противоположного знака. Защищает от эха фильтра:
     /// после сильного горба фильтр даёт обратный выброс до 4,3 % его высоты.
+    /// Действует только referenceHoldTime после закрытия лепестка.
     var relativeThreshold: Double = 0.25
+    /// Сколько после закрытия лепестка действует относительный порог, с.
+    /// Полуволна эха фильтра длится 0,47 с, дольше защищаться не от чего. Без срока
+    /// один рывок около 1 g глушил бы обычные повторения 0,1 g до конца подхода.
+    var referenceHoldTime: Double = 1.0
     /// Два засчитанных повторения не ближе этого, с. Страховка на случай,
     /// если между половинами одного разворота случайно оказался провал.
     var minInterval: Double = 0.6
@@ -28,14 +33,16 @@ struct PeakDetectorParameters: Sendable, Equatable {
     static let `default` = PeakDetectorParameters()
 
     /// Все числа конечны; enterThreshold > exitThreshold ≥ 0; rearmThreshold > exitThreshold;
-    /// 0 ≤ relativeThreshold < 1; minInterval ≥ 0.
+    /// 0 ≤ relativeThreshold < 1; referenceHoldTime > 0; minInterval ≥ 0.
     var isValid: Bool {
-        let numbers = [enterThreshold, exitThreshold, rearmThreshold, relativeThreshold, minInterval]
+        let numbers = [enterThreshold, exitThreshold, rearmThreshold, relativeThreshold,
+                       referenceHoldTime, minInterval]
         guard numbers.allSatisfy({ $0.isFinite }) else { return false }
         return enterThreshold > exitThreshold
             && exitThreshold >= 0
             && rearmThreshold > exitThreshold
             && relativeThreshold >= 0 && relativeThreshold < 1
+            && referenceHoldTime > 0
             && minInterval >= 0
     }
 }
@@ -76,6 +83,11 @@ struct Hump: Sendable, Equatable {
 struct PeakDetector {
     let parameters: PeakDetectorParameters
 
+    /// Наибольший вклад одного отсчёта в возраст опоры, с. При пропаже замеров фильтр
+    /// стоит на месте, и эхо приходит уже после разрыва: простая разность времён
+    /// сняла бы защиту раньше него.
+    private static let maxAgeStep = 0.1
+
     /// Сколько повторений засчитано.
     private(set) var count = 0
 
@@ -89,9 +101,12 @@ struct PeakDetector {
     /// грифа со стоек) не засчитывается.
     private var rearmed = false
     /// Высота последнего закрытого горба и глубина последнего закрытого провала:
-    /// опора для относительного порога.
+    /// опора для относительного порога, пока не кончился её срок (referenceHoldTime).
     private var lastPositivePeak = 0.0
     private var lastNegativeDepth = 0.0
+    /// Сколько прошло с закрытия этого горба и этого провала, с.
+    private var positiveReferenceAge = 0.0
+    private var negativeReferenceAge = 0.0
     // Текущий открытый горб.
     private var humpStartTime = 0.0
     private var humpPeakTime = 0.0
@@ -114,7 +129,12 @@ struct PeakDetector {
     /// принятого отсчёта игнорируется целиком: состояние не меняется.
     mutating func process(time t: Double, value v: Double) -> Hump? {
         guard t.isFinite, v.isFinite else { return nil }
-        if let last = lastTime, t <= last { return nil }
+        if let last = lastTime {
+            guard t > last else { return nil }
+            let step = min(t - last, Self.maxAgeStep)
+            positiveReferenceAge += step
+            negativeReferenceAge += step
+        }
         lastTime = t
 
         var closed: Hump?
@@ -131,7 +151,7 @@ struct PeakDetector {
         case .negative:
             dipDepth = max(dipDepth, -v)
             guard v > -parameters.exitThreshold else { return nil }
-            lastNegativeDepth = dipDepth
+            closeDip()
             phase = .idle
         case .idle:
             break
@@ -152,7 +172,7 @@ struct PeakDetector {
             phase = .idle
             return closeHump(endTime: lastTime ?? humpPeakTime)
         case .negative:
-            lastNegativeDepth = dipDepth
+            closeDip()
             phase = .idle
             return nil
         case .idle:
@@ -188,10 +208,11 @@ struct PeakDetector {
     /// Фаза idle: не начинается ли новый лепесток. Все сравнения строгие:
     /// значение, равное порогу, порог не переходит.
     private mutating func startLobeIfNeeded(time t: Double, value v: Double) {
-        let humpThreshold = max(parameters.enterThreshold,
-                                parameters.relativeThreshold * lastNegativeDepth)
-        let dipThreshold = max(parameters.rearmThreshold,
-                               parameters.relativeThreshold * lastPositivePeak)
+        // Опора старше срока не действует: остаётся только абсолютный порог.
+        let dipReference = negativeReferenceAge <= parameters.referenceHoldTime ? lastNegativeDepth : 0
+        let humpReference = positiveReferenceAge <= parameters.referenceHoldTime ? lastPositivePeak : 0
+        let humpThreshold = max(parameters.enterThreshold, parameters.relativeThreshold * dipReference)
+        let dipThreshold = max(parameters.rearmThreshold, parameters.relativeThreshold * humpReference)
         if v > humpThreshold {
             phase = .positive
             humpStartTime = t
@@ -202,6 +223,12 @@ struct PeakDetector {
             dipDepth = -v
             rearmed = true
         }
+    }
+
+    /// Провал закрылся: его глубина становится опорой, срок опоры начинается заново.
+    private mutating func closeDip() {
+        lastNegativeDepth = dipDepth
+        negativeReferenceAge = 0
     }
 
     /// Решение по закрывшемуся горбу.
@@ -220,6 +247,7 @@ struct PeakDetector {
         }
         rearmed = false
         lastPositivePeak = humpPeakValue
+        positiveReferenceAge = 0
         return Hump(startTime: humpStartTime, peakTime: humpPeakTime, peakValue: humpPeakValue,
                     endTime: endTime, outcome: outcome)
     }

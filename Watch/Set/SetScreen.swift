@@ -32,7 +32,12 @@ struct SetScreen: View {
                             .accessibilityLabel(Text(verbatim: "Цель \(WorkoutText.reps(target.reps))"))
                     }
                     Spacer(minLength: 4)
-                    HeartRateLabel(bpm: controller.snapshot.lastHeartRateBpm)
+                    if let start = controller.startDate {
+                        // Датчик может замолчать: тогда прочерк, а не последнее число.
+                        TimelineView(.periodic(from: start, by: 5)) { context in
+                            HeartRateLabel(bpm: controller.snapshot.freshHeartRate(at: context.date.timeIntervalSince(start)))
+                        }
+                    }
                 }
                 .font(.system(size: 15))
             }

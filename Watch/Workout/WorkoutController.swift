@@ -136,6 +136,8 @@ final class WorkoutController: NSObject, ObservableObject {
         guard snapshot.phase == .notStarted, !isStarting else { return }
         // Свои упражнения приходят вместе с заданием, но нужны и в свободной тренировке.
         guide = WatchFlow.WorkoutGuide(assignment: assignment, exercises: assignments.assignment?.availableExercises)
+        // И в свободной тренировке: готовность это состояние дня, а не часть плана.
+        let readiness = assignments.assignment?.readinessStamp(now: Date(), calendar: .current)
         isStarting = true
         warning = nil
         errorText = nil
@@ -144,7 +146,7 @@ final class WorkoutController: NSObject, ObservableObject {
             // Разрешение спрашивается до начала записи: иначе системное окно
             // закрыло бы экран уже идущей тренировки.
             let healthProblem = await prepareHealthSession()
-            beginRecording(healthProblem: healthProblem)
+            beginRecording(healthProblem: healthProblem, readiness: readiness)
         }
     }
 
@@ -188,7 +190,7 @@ final class WorkoutController: NSObject, ObservableObject {
         }
     }
 
-    private func beginRecording(healthProblem: String?) {
+    private func beginRecording(healthProblem: String?, readiness: Recording.ReadinessStamp?) {
         let device = WKInterfaceDevice.current()
         device.isBatteryMonitoringEnabled = true
         // Якорь времени: два вызова подряд, этот момент и есть t = 0 в файлах.
@@ -198,7 +200,7 @@ final class WorkoutController: NSObject, ObservableObject {
             sessionID: UUID(), date: date, systemUptime: uptime, timeZone: .current,
             batteryLevel: device.batteryLevel,
             deviceModel: Self.deviceModel(), osVersion: Self.osVersion(), appVersion: Self.appVersion(),
-            requestedMotionHz: RecordingPipeline.requestedMotionHz)
+            requestedMotionHz: RecordingPipeline.requestedMotionHz, readiness: readiness)
         pipeline.start(info) { [weak self] result in
             guard let self else { return }
             self.isStarting = false

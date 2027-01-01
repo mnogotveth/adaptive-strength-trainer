@@ -104,6 +104,7 @@ private func assess(_ collected: ReadinessInput.Collected, _ scene: Scene) -> Re
 func runReadinessInputTests(_ t: TestRunner) {
     testSeriesChoice(t)
     testSleepInputs(t)
+    testOrigins(t)
     testCollect(t)
     testFallbackEndToEnd(t)
     testNoData(t)
@@ -189,6 +190,52 @@ private func testSleepInputs(_ t: TestRunner) {
     // Объединение 23:00–07:00 это 8 ч; сумма дала бы 9 ч, с «в кровати» 10 ч.
     t.check(seconds == 28_800, "сон ночи D по этим интервалам: \(seconds.map { fmt($0, 6) } ?? "nil") с, ожидалось 28800 (8 ч)")
     t.check(ReadinessInput.asleepIntervals([]).isEmpty, "пустой список интервалов: пусто")
+}
+
+// MARK: - Источники
+
+private func testOrigins(_ t: TestRunner) {
+    t.section("Вход готовности: какому источнику верить")
+    let scene = Scene()
+    let origins: [(String, String?, SampleOrigin)] = [
+        ("com.apple.health.EE83959D-D009-4BA0-83A5-2E5A1CC05FE6", "Watch5,9", .watch),
+        ("com.apple.health.EE83959D-D009-4BA0-83A5-2E5A1CC05FE6", "iPhone15,4", .system),
+        ("com.apple.health.EE83959D-D009-4BA0-83A5-2E5A1CC05FE6", nil, .system),
+        ("com.apple.Health", "iPhone15,4", .other),
+        ("com.example.sleep", "Watch5,9", .other),
+    ]
+    let wrong = origins.filter { SampleOrigin(bundleIdentifier: $0.0, productType: $0.1) != $0.2 }
+    t.check(wrong.isEmpty, "часы, iPhone, без устройства, ручной ввод, чужое приложение на часах: неверно \(wrong.count) из 5")
+
+    func preferred(_ items: [SampleOrigin], known: Bool = false) -> [SampleOrigin] {
+        ReadinessInput.preferred(items, systemKnown: known) { $0 }
+    }
+    t.check(preferred([.other, .watch, .system, .other]) == [.watch, .system], "есть замеры Apple: чужие не берутся")
+    t.check(preferred([.other, .other]) == [.other, .other], "замеров Apple нет: остаются чужие")
+    t.check(preferred([.other], known: true).isEmpty, "за другой срок замеры Apple были: чужие не подмешиваются")
+
+    func span(_ from: Date, _ to: Date, _ origin: SampleOrigin) -> ReadinessInput.SleepSpan {
+        .init(start: from, end: to, isAsleep: true, origin: origin)
+    }
+    func hours(_ spans: [ReadinessInput.SleepSpan], night: Int = 0) -> Double? {
+        let intervals = ReadinessInput.sleepIntervals(spans, day: scene.day, calendar: scene.calendar)
+        return ReadinessDays.nightSleepSeconds(night: night, intervals: intervals, day: scene.day, calendar: scene.calendar)
+            .map { $0 / 3600 }
+    }
+    let phone = span(scene.at(-1, 22), scene.at(0, 7), .system)            // 9 ч по расписанию
+    let watch = span(scene.at(0, 0), scene.at(0, 6), .watch)               // 6 ч
+    t.check(hours([phone, watch]) == 6, "часы 6 ч, iPhone 9 ч: верим часам, получено \(hours([phone, watch]).map { fmt($0) } ?? "нет")")
+    let died = span(scene.at(-1, 23), scene.at(0, 1), .watch)
+    t.check(hours([phone, died]) == 9, "часы сели через 2 ч: ночь от iPhone, 9 ч")
+    t.check(hours([died]) == nil, "часы сели, больше никто не писал: данных нет")
+    // Выбор по ночам: прошлую ночь записал только iPhone.
+    let previous = span(scene.at(-2, 23), scene.at(-1, 6), .system)
+    t.check(hours([phone, watch, previous]) == 6 && hours([phone, watch, previous], night: -1) == 7,
+            "каждая ночь отдельно: эта от часов 6 ч, прошлая от iPhone 7 ч")
+    let collected = ReadinessInput.collect(seriesFound: 0, series: [], sdnn: [], restingHeartRate: [],
+                                           sleep: [phone, watch], day: scene.day, calendar: scene.calendar)
+    t.check(collected.asleepIntervals == [DateInterval(start: watch.start, end: watch.end)] && collected.tally.asleepFound == 1,
+            "сбор входов отдаёт расчёту только интервалы часов")
 }
 
 // MARK: - А-6. Сбор входов

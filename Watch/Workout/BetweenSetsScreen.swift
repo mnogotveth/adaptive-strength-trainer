@@ -154,8 +154,9 @@ private struct RestView: View {
             // Пульс может пропасть, а новых снимков от этого не приходит: возраст последнего
             // замера проверяется по часам. Конец отдыха решает очередь записи, не экран.
             TimelineView(.periodic(from: start, by: 5)) { context in
-                let isLost = trace.isLost(at: context.date.timeIntervalSince(startDate),
-                                          lastBpm: controller.snapshot.lastHeartRateBpm)
+                let now = context.date.timeIntervalSince(startDate)
+                let bpm = controller.snapshot.freshHeartRate(at: now)
+                let isLost = trace.isLost(at: now, lastBpm: bpm)
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 6) {
                         Text(timerInterval: start...start.addingTimeInterval(rest.window.maxS), countsDown: true)
@@ -164,7 +165,7 @@ private struct RestView: View {
                             .fixedSize()
                         Spacer(minLength: 0)
                         WorkoutMessages(controller: controller, isCompact: true)
-                        HeartRateLabel(bpm: isLost ? nil : controller.snapshot.lastHeartRateBpm)
+                        HeartRateLabel(bpm: isLost ? nil : bpm)
                             .font(.system(size: 15))
                     }
                     // У цифр нет хвостов под строкой: запас высоты шрифта здесь лишний.

@@ -19,3 +19,11 @@ Config/Local.xcconfig
 
 # Промежуточные файлы компилятора (сама программа самотеста лежит в build/)
 *.o
+
+# Записи тренировок это личные данные (пульс, вариабельность): в репозиторий не кладём
+ResearchData/
+motion.csv
+heart_rate.csv
+sets.csv
+events.csv
+readiness.json

@@ -22,6 +22,9 @@ struct HealthSource: Sendable, Hashable {
     let deviceModel: String?      // HKDevice.model
     let deviceHardware: String?   // HKDevice.hardwareVersion
 
+    /// Кому верить, если источников несколько (`ReadinessInput.preferred`).
+    var origin: SampleOrigin { SampleOrigin(bundleIdentifier: bundleIdentifier, productType: knownProductType) }
+
     /// Вид устройства по префиксу productType. Пустую строку считаем тем же,
     /// что nil: в ней нет сведений об устройстве.
     var kind: Kind {

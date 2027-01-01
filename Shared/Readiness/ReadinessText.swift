@@ -44,7 +44,7 @@ extension ReadinessReason {
         case let .restingHRElevated(bpm, normBpm, _):
             "Пульс покоя \(Self.number(bpm, digits: 0)) уд/мин, выше обычного (\(Self.number(normBpm, digits: 0)))"
         case .sleepNoData:
-            "Сон: нет данных за ночь"
+            "Сон: целой записи за ночь нет"
         case let .sleepEnough(seconds):
             "Сон \(Self.duration(seconds))"
         case let .sleepShort(seconds):

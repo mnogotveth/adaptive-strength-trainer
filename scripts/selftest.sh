@@ -1,6 +1,6 @@
 #!/bin/bash
 # Самотест общей логики без Xcode.
-# Собирает Shared/ и SelfTest/ компилятором swiftc и запускает получившуюся программу.
+# Собирает Shared/, SelfTest/ и расчёты Research/Analysis/ компилятором swiftc и запускает получившуюся программу.
 # Код выхода 0 — все проверки прошли.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -11,5 +11,5 @@ mkdir -p build
 # -O: прогон идёт около 3 с вместо 30 с, числа те же. Проверки precondition и
 # переполнения в -O остаются, отключается только assert (в проекте его нет).
 # -j8: файлы компилируются параллельно, сборка около 10 с вместо 35 с.
-swiftc -O -j8 -swift-version 6 -o build/selftest $(find Shared SelfTest -name '*.swift' | sort)
+swiftc -O -j8 -swift-version 6 -o build/selftest $(find Shared SelfTest Research/Analysis -name '*.swift' | sort)
 ./build/selftest

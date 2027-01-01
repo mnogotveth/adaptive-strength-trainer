@@ -108,10 +108,8 @@ private struct ProgressPlot: View {
     var body: some View {
         Chart {
             ForEach(progress.regular, id: \.number) { item in
-                // Монотонная кривая не выходит за значения точек: обычная гладкая
-                // нарисовала бы вес, которого не поднимали.
+                // Отрезки прямые, как на «Сегодня»: кривая рисовала бы веса, которых не поднимали.
                 LineMark(x: .value("День", Double(item.number)), y: .value("Значение", progress.value(item)))
-                    .interpolationMethod(.monotone)
                     .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round))
                     .foregroundStyle(Theme.accent.opacity(isDimmed ? 0.42 : 1))
             }
