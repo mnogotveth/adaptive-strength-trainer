@@ -56,10 +56,11 @@ extension DayAssignment {
     /// сказать: иначе план выглядит так, будто готовность проверили и всё хорошо.
     var startNote: String? { readinessZone == nil ? "Готовность не учтена" : dayNote }
 
-    /// То же задание с плановыми весами: ни зоны, ни множителя.
+    /// То же задание с плановыми весами: ни зоны, ни множителя, ни чисел.
     var withoutReadiness: DayAssignment {
         var copy = self
         copy.readinessZone = nil
+        copy.readinessNumbers = nil
         copy.readinessMultiplier = 1
         for index in copy.exercises.indices {
             copy.exercises[index].weightKg = copy.exercises[index].planWeightKg

@@ -741,10 +741,15 @@ private func watchFlowSnapshotAndFlush(_ t: TestRunner, root: URL) {
         recorder.addHeartRate(bpm: 72, date: d0.addingTimeInterval(1))
         t.check(recorder.snapshot.lastHeartRateBpm == 72,
                 "пульс в снимке после замера 72: \(describe(recorder.snapshot.lastHeartRateBpm))")
+        // Возраст замера проверяет экран: когда датчик молчит, новых снимков нет.
+        let pulse = recorder.snapshot
+        t.check(pulse.freshHeartRate(at: 1) == 72 && pulse.freshHeartRate(at: 16) == 72 && pulse.freshHeartRate(at: 16.1) == nil,
+                "замер на 1-й секунде: виден до 15 с, на 15,1 с уже прочерк")
         // Нечисловой замер экрану не показывается: остаётся последний честный.
         recorder.addHeartRate(bpm: .nan, date: d0.addingTimeInterval(2))
         t.check(recorder.snapshot.lastHeartRateBpm == 72,
                 "после замера NaN пульс в снимке прежний: \(describe(recorder.snapshot.lastHeartRateBpm)); ожидалось 72")
+        t.check(recorder.snapshot.freshHeartRate(at: 16.5) == nil, "замер NaN старый пульс не освежает")
 
         // Между подходами подано 250 замеров: не кратно 100, поэтому 50 строк
         // остаются в буфере, пока их не сбросит flush().

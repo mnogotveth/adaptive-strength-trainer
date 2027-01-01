@@ -16,6 +16,17 @@ struct Card<Content: View>: View {
     }
 }
 
+extension View {
+    /// Содержимое вертикальной прокрутки ровно по ширине экрана. Ставится последним, на всё содержимое.
+    ///
+    /// Размер текста округляется вверх, и строка бывает на треть пункта шире отведённого места.
+    /// Без нижней границы 0 эта треть расширяла всё содержимое, оно становилось шире окна
+    /// прокрутки, и экран ездил вбок (iPhone 15, iOS 18.4.1, 26.12.2026).
+    func fitsScreenWidth() -> some View {
+        frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// Прокручиваемый экран из карточек.
 struct CardScroll<Content: View>: View {
     @ViewBuilder let content: Content
@@ -25,6 +36,7 @@ struct CardScroll<Content: View>: View {
             VStack(spacing: Theme.cardSpacing) { content }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
+                .fitsScreenWidth()
         }
         .background(Theme.background)
     }

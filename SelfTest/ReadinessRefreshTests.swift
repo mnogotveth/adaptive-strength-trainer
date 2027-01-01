@@ -205,8 +205,14 @@ private func storageTests(_ t: TestRunner) {
 
     let text = String(decoding: data, as: UTF8.self)
     func isRejected(_ text: String) -> Bool { (try? PlanJSON.decode(ReadinessOutcome.self, from: Data(text.utf8))) == nil }
-    let newer = text.replacingOccurrences(of: "\"format_version\" : 1", with: "\"format_version\" : 2")
-    t.check(newer != text && isRejected(newer), "версия 2 не читается")
+    for version in [1, 4] {
+        let other = text.replacingOccurrences(of: "\"format_version\" : 3", with: "\"format_version\" : \(version)")
+        t.check(other != text && isRejected(other), "версия \(version) не читается")
+    }
+    let previous = text.replacingOccurrences(of: "\"format_version\" : 3", with: "\"format_version\" : 2")
+    let old = try? PlanJSON.decode(ReadinessOutcome.self, from: Data(previous.utf8))
+    t.check(previous != text && old?.result == original.result && old?.early == nil,
+            "версия 2 без предварительной оценки читается, зона не теряется")
     t.check(isRejected("мусор"), "мусор не читается")
     let heavy = text.replacingOccurrences(of: "\"loadMultiplier\" : 1", with: "\"loadMultiplier\" : 3")
     t.check(heavy != text && isRejected(heavy), "множитель 3 не принимается")
@@ -243,8 +249,6 @@ private func textTests(_ t: TestRunner) {
 
     t.check(ReadinessMetric.allCases.map { $0.tileTitle() } == ["HRV за 7 дней", "Пульс за 3 дня", "Сон"], "подписи плиток называют окно")
     t.check(text(at(0, 6, 5)).hasSuffix("HRV сегодня\u{00A0}в\u{00A0}6:05."), "время замера не разрывается по строкам")
-    t.check(ReadinessMetric.allCases.map(\.chartTitle) == ["HRV за 7 дней", "Пульс покоя", "Сон"],
-            "заголовок графика: окно названо только у вариабельности, у остальных точка это один день")
 
     var assignment = DayAssignment(createdAt: at(0, 8), dayID: UUID(), dayTitle: "День А", readinessZone: nil,
                                    readinessMultiplier: 1, exercises: [])

@@ -8,10 +8,17 @@ import Foundation
 
 /// Публикуется и сохраняется целиком, чтобы индекс не оказался от одной загрузки, а счётчики от другой.
 struct ReadinessOutcome: PlanDocument {
-    static let supportedVersions = 1...1
+    /// 2: ряды графиков хранят значения дней и среднее отдельно. 3: добавлена предварительная
+    /// оценка, файл версии 2 читается и без неё. Файл версии 1 не читается,
+    /// итог считается заново при открытии. Если этот первый расчёт не удастся, зоны на сегодня
+    /// не будет, хотя в старом файле она была: такое возможно один раз, в день обновления.
+    static let supportedVersions = 2...3
 
-    var formatVersion = 1
+    var formatVersion = 3
     var result: ReadinessResult
+    /// Предварительная оценка, пока норма набирается. Отдельно от `result`: веса и задание
+    /// для часов берутся только из него.
+    var early: ReadinessResult?
     var tally: ReadinessInput.Tally
     /// «Серии ударов: текст ошибки» и т. п.
     var readErrors: [String]
@@ -29,7 +36,7 @@ struct ReadinessOutcome: PlanDocument {
 
     enum CodingKeys: String, CodingKey {
         case formatVersion = "format_version"
-        case result, tally, history
+        case result, early, tally, history
         case readErrors = "read_errors"
         case historyErrors = "history_errors"
         case lastHRV = "last_hrv"
@@ -49,6 +56,8 @@ struct ReadinessOutcome: PlanDocument {
 
     var validationError: String? {
         // Множитель сразу идёт в вес на штанге, поэтому проверяется и при чтении своего файла.
-        result.loadMultiplier > 0 && result.loadMultiplier <= 1 ? nil : "Множитель готовности вне (0, 1]"
+        guard result.loadMultiplier > 0 && result.loadMultiplier <= 1 else { return "Множитель готовности вне (0, 1]" }
+        if let early, early.loadMultiplier != 1 { return "Предварительная оценка не должна менять вес" }
+        return nil
     }
 }

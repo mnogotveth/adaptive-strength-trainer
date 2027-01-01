@@ -35,6 +35,7 @@ extension WatchFlow {
             let reps = advice.repTarget - advice.targetReps
             if reps > 0 { return "+\(reps) повт., было легко" }
             if reps < 0 { return "−\(-reps) повт., " + (advice.missedReps > 0 ? "недоделано \(advice.missedReps)" : "было тяжело") }
+            if advice.reason == .unclear { return "недоделано \(advice.missedReps) при запасе 3+" }
             if advice.reason == .onTarget { return "запас в цели" }
             return advice.changesWeight ? "вес тот же" : "повторений столько же"
         }

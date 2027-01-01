@@ -73,11 +73,21 @@ enum WatchFlow {
         var osVersion: String?
         var appVersion: String?
         var requestedMotionHz: Double = 100
+        /// Готовность на утро, если она известна часам: событие readiness.
+        var readiness: Recording.ReadinessStamp? = nil
     }
 
     /// Снимок состояния для экрана. Только значения: его можно передать с
     /// очереди записи на главный поток.
     struct Snapshot: Sendable, Equatable {
+        /// Пульс, которому ещё можно верить. Датчик замолчал: новых снимков не приходит, и
+        /// старое число осталось бы на экране, поэтому возраст проверяет сам экран по часам.
+        /// - Parameter t: «сейчас», секунды сеанса.
+        func freshHeartRate(at t: Double) -> Double? {
+            guard let lastHeartRateAt, t - lastHeartRateAt <= RestTimer.Rule.maxSampleAgeS else { return nil }
+            return lastHeartRateBpm
+        }
+
         var phase: Phase
         /// Номер текущего или последнего начатого подхода, 0 до первого.
         var setNumber: Int
@@ -91,6 +101,8 @@ enum WatchFlow {
         /// умолчание для следующего.
         var lastExercise: TrainingExercise?
         var lastHeartRateBpm: Double?
+        /// Когда снят этот замер, секунды сеанса.
+        var lastHeartRateAt: Double?
         /// Текст первой ошибки записи на диск, если она была.
         var writeFailure: String?
         /// Итог темпа последнего подхода: slowing или strongSlowing. Заполнен только после

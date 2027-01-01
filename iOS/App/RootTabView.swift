@@ -49,6 +49,7 @@ struct RootTabView: View {
         let assignment = plan.program.flatMap {
             DayAssignment.next(program: $0, records: records.records, readiness: today, now: now)?
                 .withMarks(from: readiness.outcome?.result)
+                .withNumbers(from: readiness.outcome?.result, today: today)
         }
         // Пока идёт первый расчёт за день, на часы ничего не уходит: план без зоны пришёл бы
         // туда раньше зоны и остался бы, если приложение сразу закрыли.

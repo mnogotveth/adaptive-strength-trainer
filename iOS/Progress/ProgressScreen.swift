@@ -56,6 +56,7 @@ struct ProgressScreen: View {
                 // Как у системного заголовка и у «Сегодня».
                 .padding(.horizontal, 16)
                 .padding(.bottom, 32)
+                .fitsScreenWidth()
             }
             .defaultScrollAnchor(anchor)
             .background(Theme.background)

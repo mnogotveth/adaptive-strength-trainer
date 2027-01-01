@@ -82,10 +82,15 @@ private struct ReadinessList: View {
     let outcome: ReadinessOutcome
 
     private var result: ReadinessResult { outcome.result }
+    /// На экране два расчёта. Тогда разделы обычного названы явно: пульс в предварительном
+    /// уже может учитываться, а в обычном ещё нет, и без названий строки спорили бы.
+    private var hasEarly: Bool { outcome.early != nil }
 
     var body: some View {
         List {
             Group {
+                // Зона, которую человек только что видел на «Сегодня», идёт первой.
+                if let early = outcome.early { earlySection(early) }
                 indexSection
                 reasonsSection
                 variabilitySection
@@ -101,15 +106,18 @@ private struct ReadinessList: View {
     }
 
     private var indexSection: some View {
-        Section("Индекс") {
+        Section(hasEarly ? "Обычный индекс" : "Индекс") {
             VStack(alignment: .leading, spacing: 8) {
                 ZoneScale(zone: zone)
                 Text(verbatim: result.status.title)
                     .font(.title3.weight(.semibold))
                 Text(verbatim: ReadinessInput.loadText(multiplier: result.loadMultiplier))
-                Text("Предварительный индекс")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.secondaryText)
+                // Рядом с разделом «Предварительная оценка» похожая строка путала бы.
+                if !hasEarly {
+                    Text("Предварительный индекс")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.secondaryText)
+                }
             }
             .padding(.vertical, 4)
             // Экран мог остаться открытым с вечера: такой итог на веса уже не влияет.
@@ -122,24 +130,47 @@ private struct ReadinessList: View {
         }
     }
 
+    /// Пока норма набирается: зона по коротким окнам и числа, из которых она вышла.
+    private func earlySection(_ early: ReadinessResult) -> some View {
+        Section("Предварительная оценка") {
+            if case .zone(let zone) = early.status {
+                VStack(alignment: .leading, spacing: 8) {
+                    ZoneScale(zone: zone)
+                    Text(verbatim: zone.dayWord)
+                        .font(.title3.weight(.semibold))
+                    Text(verbatim: EarlyReadinessText.weights)
+                }
+                .padding(.vertical, 4)
+            }
+            reasonRows(early)
+            lines(ReadinessInput.hrvLines(early.hrv, window: ReadinessParameters.early.hrvWindow))
+            Text(verbatim: EarlyReadinessText.explanation())
+                .font(.footnote)
+                .foregroundStyle(Theme.secondaryText)
+        }
+    }
+
     private var reasonsSection: some View {
-        Section("Из чего сложился") {
-            // Номер строки как идентификатор: причин 3 или 4, порядок задан расчётом.
-            ForEach(Array(result.reasons.enumerated()), id: \.offset) { _, reason in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: reason.text)
-                    if lowersZone(reason) {
-                        Text("понизил зону на ступень")
-                            .font(.footnote)
-                            .foregroundStyle(Theme.secondaryText)
-                    }
+        Section(hasEarly ? "Почему обычного индекса нет" : "Из чего сложился") { reasonRows(result) }
+    }
+
+    /// Причины одного расчёта, обычного или предварительного.
+    private func reasonRows(_ result: ReadinessResult) -> some View {
+        // Номер строки как идентификатор: причин 3 или 4, порядок задан расчётом.
+        ForEach(Array(result.reasons.enumerated()), id: \.offset) { _, reason in
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: reason.text)
+                if lowersZone(reason, in: result) {
+                    Text("понизил зону на ступень")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.secondaryText)
                 }
             }
         }
     }
 
     private var variabilitySection: some View {
-        Section("Вариабельность") {
+        Section(hasEarly ? "Вариабельность для обычного индекса" : "Вариабельность") {
             Text(verbatim: ReadinessInput.channelTitle(result.hrv.channel))
             lines(ReadinessInput.hrvLines(result.hrv, window: ReadinessParameters.standard.hrvWindow))
         }
@@ -156,7 +187,7 @@ private struct ReadinessList: View {
     }
 
     private var preliminarySection: some View {
-        Section("Почему предварительный") {
+        Section(hasEarly ? "Об обычном индексе" : "Почему предварительный") {
             lines(ReadinessInput.preliminaryNotes(result))
         }
     }
@@ -192,7 +223,7 @@ private struct ReadinessList: View {
 
     /// Подпись под причиной пульса или сна, если этот показатель опустил зону.
     /// Сами флаги ставит расчёт; здесь только выбор, под какой строкой писать.
-    private func lowersZone(_ reason: ReadinessReason) -> Bool {
+    private func lowersZone(_ reason: ReadinessReason, in result: ReadinessResult) -> Bool {
         switch reason {
         case .restingHRNotEnoughData, .restingHRNormal, .restingHRElevated:
             return result.restingHeartRate.lowersZone

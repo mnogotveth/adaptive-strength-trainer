@@ -166,7 +166,7 @@ struct PlanUpdate: Sendable, Equatable {
         case .easier where isRaised: .easier
         case .harder where !isRaised: .harder
         case .missedReps where !isRaised: .missedReps
-        case .easier, .harder, .missedReps, .onTarget: .lastSet
+        case .easier, .harder, .missedReps, .onTarget, .unclear: .lastSet
         }
         return PlanChange(id: item.id, old: old, new: new, baseReps: baseReps, reason: reason,
                           missedReps: reason == .missedReps ? advice.missedReps : 0)

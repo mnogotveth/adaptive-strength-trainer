@@ -34,6 +34,27 @@ struct ReadinessPanel: View {
             }
         case .loading:
             StatusCard("Считаем готовность", loadingText) { ProgressBar(progress: model.progress) }
+        case let .early(zone, days, required):
+            // Без свечения верха и с пометкой: вид спокойнее, чем у готовой зоны.
+            if let early = model.outcome?.early {
+                VStack(alignment: .leading, spacing: 16) {
+                    NavigationLink { ReadinessScreen() } label: {
+                        ZoneSummary(zone: zone, result: early, weightText: EarlyReadinessText.weights,
+                                    mark: EarlyReadinessText.mark, parameters: .early)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint("Открывает подробности")
+                    DayCounter(days: days, required: required)
+                        // Черты показателей выше похожи на деления счётчика: отодвинут, чтобы не слились.
+                        .padding(.top, 8)
+                    Text(verbatim: EarlyReadinessText.progress(days: days, required: required).keepingUnits)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.secondaryText)
+                    freshness(alignment: .leading)
+                    refreshState
+                }
+            }
         case let .gathering(days, required):
             StatusCard("Узнаём вашу норму", "Дней в норме \(days), нужно \(required). "
                 + "Последние \(PlanText.days(ReadinessParameters.standard.hrvWindow.currentDays)) в норму ещё не входят. "
@@ -117,6 +138,10 @@ private struct ZoneSummary: View {
     let zone: ReadinessZone
     let result: ReadinessResult
     let weightText: String?
+    /// Пометка под словом: оценка предварительная.
+    var mark: String?
+    /// Окна, по которым посчитан итог: они названы в подписях показателей.
+    var parameters = ReadinessParameters.standard
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -129,6 +154,11 @@ private struct ZoneSummary: View {
                         .foregroundStyle(Theme.zone(zone))
                         .minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.8)
                         .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    if let mark {
+                        Text(verbatim: mark)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.secondaryText)
+                    }
                     Text(verbatim: reason)
                         .font(.callout)
                         .foregroundStyle(.white.opacity(0.85))
@@ -137,7 +167,8 @@ private struct ZoneSummary: View {
             }
             stack(spacing: 14, crossAxis: .top) {
                 ForEach(ReadinessMetric.allCases, id: \.self) { metric in
-                    Indicator(title: metric.tileTitle(), value: result.indicatorValue(metric).map(metric.valueText) ?? "нет",
+                    Indicator(title: metric.tileTitle(parameters: parameters),
+                              value: result.indicatorValue(metric).map(metric.valueText) ?? "нет",
                               zone: result.indicatorZone(metric))
                 }
             }

@@ -107,6 +107,9 @@ struct DayAssignment: PlanDocument {
     var customExercises: [TrainingExercise] = []
     /// Показатели утра для экрана часов. nil: зоны нет или задание от старого приложения.
     var readinessMarks: ReadinessMarks? = nil
+    /// Готовность числами: часы переписывают их в запись тренировки. nil: сегодня не считали
+    /// или задание от старого приложения.
+    var readinessNumbers: ReadinessNumbers? = nil
 
     /// Версия 2, только если своё упражнение стоит в самом дне. Обычный день остаётся
     /// версией 1, и старые часы его принимают: незнакомый ключ `custom_exercises` они
@@ -191,6 +194,7 @@ extension DayAssignment {
         case exercises
         case customExercises = "custom_exercises"
         case readinessMarks = "readiness_marks"
+        case readinessNumbers = "readiness_data"
     }
 
     init(from decoder: any Decoder) throws {
@@ -204,7 +208,9 @@ extension DayAssignment {
                   customExercises: try container.decodeIfPresent([TrainingExercise].self, forKey: .customExercises) ?? [],
                   // Кружки только украшают план: если iPhone новее и написал их иначе, часы
                   // показывают план без них, а не отвергают его целиком.
-                  readinessMarks: (try? container.decodeIfPresent(ReadinessMarks.self, forKey: .readinessMarks)) ?? nil)
+                  readinessMarks: (try? container.decodeIfPresent(ReadinessMarks.self, forKey: .readinessMarks)) ?? nil,
+                  // Числа нужны только записи: план без них тоже годится.
+                  readinessNumbers: (try? container.decodeIfPresent(ReadinessNumbers.self, forKey: .readinessNumbers)) ?? nil)
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -218,5 +224,6 @@ extension DayAssignment {
         try container.encode(exercises, forKey: .exercises)
         if !customExercises.isEmpty { try container.encode(customExercises, forKey: .customExercises) }
         try container.encodeIfPresent(readinessMarks, forKey: .readinessMarks)
+        try container.encodeIfPresent(readinessNumbers, forKey: .readinessNumbers)
     }
 }

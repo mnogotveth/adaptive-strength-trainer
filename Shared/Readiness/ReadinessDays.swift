@@ -34,6 +34,7 @@ enum ReadinessDays {
         dayOffset(of: start.addingTimeInterval(nightShift), from: day, calendar: calendar)
     }
 
+    /// Весь сон, отнесённый к ночи, вместе с дневным. Расчёт берёт `nightSleepSeconds`.
     /// Длительность сна ночи с номером `night` (0 ночь на день D, −1 ночь на D−1), с.
     /// nil, если у ночи нет интервалов с длительностью > 0: «нет данных» не то же, что «спал 0 ч».
     static func asleepSeconds(night: Int, intervals: [DateInterval], day: Date, calendar: Calendar) -> TimeInterval? {
@@ -42,6 +43,38 @@ enum ReadinessDays {
         }
         guard !nightIntervals.isEmpty else { return nil }
         return IntervalUnion.totalDuration(nightIntervals)
+    }
+
+    /// Перерыв, который ещё не делит ночь на две: проснулся, не спал и уснул снова.
+    /// Число выбрано нами, источника нет.
+    static let nightBreak: TimeInterval = 3 * 3600
+    /// Меньше этого запись ночи считается неполной: часы сняли или они сели. Выбрано нами.
+    /// Настоящая ночь короче 3 ч тоже попадёт в «нет данных», но её человек и так помнит, а вот
+    /// снятые часы каждый раз выглядели бы недосыпом и зря облегчали бы тренировку.
+    static let minNightSeconds: TimeInterval = 3 * 3600
+
+    /// Ночной сон среди интервалов одной ночи, с; nil, если целой ночи нет.
+    ///
+    /// Сон делится на блоки перерывами длиннее `nightBreak`. Ночь это самый длинный блок,
+    /// остальные считаются дневным сном и не складываются: два часа днём недосып не отменяют.
+    static func mainSleepSeconds(_ intervals: [DateInterval]) -> TimeInterval? {
+        var longest = 0.0
+        var current = 0.0
+        var previousEnd: Date?
+        for interval in IntervalUnion.merge(intervals) {
+            if let previousEnd, interval.start.timeIntervalSince(previousEnd) > nightBreak { current = 0 }
+            current += interval.duration
+            longest = max(longest, current)
+            previousEnd = interval.end
+        }
+        return longest >= minNightSeconds ? longest : nil
+    }
+
+    /// Ночной сон ночи `night` (номера как у `nightOffset`), с. Дневной сон не входит.
+    static func nightSleepSeconds(night: Int, intervals: [DateInterval], day: Date, calendar: Calendar) -> TimeInterval? {
+        mainSleepSeconds(intervals.filter {
+            nightOffset(ofSleepStart: $0.start, from: day, calendar: calendar) == night
+        })
     }
 
     /// Среднее значений по дням: ключ номер дня относительно `day`. Нечисловые значения пропускаются.

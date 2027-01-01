@@ -369,7 +369,10 @@ private func runSpeedPeakTrackerTests(_ t: TestRunner) {
     t.check(eventsMatch(shockDepartures, shockExpected),
             "толчок ±1,0 и шесть повторений ±0,1: \(eventsText(shockDepartures)) (ожидалось уход 0,70; 3,45; 4,95; 6,45; 7,95; 9,45: первое повторение после толчка (1,95) потеряно, остальные найдены)")
     let shockHumps = PeakDetector.detect(times: shock.indices.map(tempoGridTime), values: shock)
-    t.info("Для сравнения PeakDetector на той же последовательности засчитывает \(shockHumps.filter { $0.outcome == .counted }.count) горб из 7: его опора не забывается (постановка 005, раздел 9).")
+    // Засчитан сам толчок (провал и горб), первое повторение потеряно, остальные найдены (постановка 121).
+    let shockOutcomes = shockHumps.map { $0.outcome == .counted ? "+" : "н" }.joined()
+    t.check(shockOutcomes == "+н+++++",
+            "PeakDetector на той же последовательности: \(shockOutcomes) (ожидалось +н+++++)")
 
     // 5а. Забывание идёт по настоящему времени, а не по числу отсчётов: один и тот же сигнал
     // на сетках 0,01 и 0,02 с даёт одни события. Сигнал: толчок −1,0 и +1,0 (по 0,5 с), пауза

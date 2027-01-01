@@ -26,6 +26,9 @@ struct DemoMode {
         /// error: доступ не получен. unavailable: «Здоровья» на устройстве нет.
         /// oldHRV: последний замер 4 дня назад.
         case green, yellow, sleep, red, oldHRV, insufficient, sparse, noData, none, loading, error, unavailable
+        /// Часы носят пять дней, до этого почти не надевали: норма набирается, точек мало,
+        /// есть предварительная зона. freshLow: она же, но красная, на ступень её опустил пульс.
+        case fresh, freshLow
     }
 
     let screen: Screen
@@ -168,8 +171,9 @@ struct DemoMode {
         case .sleep: (drop, nights) = (0, 5 + 40.0 / 60)
         case .red: drop = 0.16
         case .insufficient: (drop, days) = (0, 16)
-        // Часы ночью надевали редко: в норме 5 дней, за последнюю неделю 2, линии сегодня нет.
-        case .sparse: drop = 0
+        // Часы ночью надевали редко: в норме 5 дней, за последнюю неделю 2, среднего сегодня нет.
+        case .sparse, .fresh: drop = 0
+        case .freshLow: drop = 0.1
         case .noData: (drop, days) = (0, 0)
         }
         var calendar = Calendar(identifier: .gregorian)
@@ -182,7 +186,11 @@ struct DemoMode {
         }
         // Колебания дней, повторяются по кругу; сумма ноль.
         let wave = [0.05, -0.08, 0.09, -0.03, 0.12, -0.10, -0.01, 0.07, -0.13, 0.10, -0.08]
-        let hrvDays = readiness == .sparse ? [1, 3, 8, 9, 11, 12, 13] : Array((readiness == .oldHRV ? 4 : 0)..<days)
+        let hrvDays = switch readiness {
+        case .sparse: [1, 3, 8, 9, 11, 12, 13]
+        case .fresh, .freshLow: [0, 1, 2, 3, 20, 21, 25, 30]
+        default: Array((readiness == .oldHRV ? 4 : 0)..<days)
+        }
         let hrv = hrvDays.map { offset in
             // Спад нарастает к сегодняшнему утру, его среднее за неделю ровно drop.
             let fall = offset < 7 ? drop * Double(7 - offset) / 4 : 0
@@ -191,12 +199,21 @@ struct DemoMode {
         }
         // Сегодняшнего пульса покоя утром ещё нет, как и у Apple; день −6 пропущен.
         let beats = [56.0, 55, 57, 54, 56, 58, 55, 54, 57, 56, 53]
-        let resting = (0..<days).filter { $0 != 0 && $0 != 6 }.map {
-            RestingHeartRateReading(date: morning($0), bpm: beats[$0 % beats.count] + (readiness == .red && $0 < 4 ? 4 : 0))
+        let isFresh = readiness == .fresh || readiness == .freshLow
+        let resting: [RestingHeartRateReading]
+        if isFresh {
+            // У freshLow три последних дня пульс выше на 6: этого хватает, чтобы он опустил зону.
+            let raised: Double = readiness == .freshLow ? 6 : 0
+            let bpm: [Int: Double] = [0: 54, 1: 66 + raised, 2: 63 + raised, 3: 58 + raised, 4: 66, 20: 58, 21: 60, 25: 57]
+            resting = bpm.sorted { $0.key < $1.key }.map { RestingHeartRateReading(date: morning($0.key), bpm: $0.value) }
+        } else {
+            resting = (0..<days).filter { $0 != 0 && $0 != 6 }.map {
+                RestingHeartRateReading(date: morning($0), bpm: beats[$0 % beats.count] + (readiness == .red && $0 < 4 ? 4 : 0))
+            }
         }
         // Две последние ночи задают состояние, ночи −9 нет.
         let hours = [nights, nights, 7.4, 6.6, 7.5, 7.2, 6.8, 7.7, 8.1, 0, 7.0, 7.9, 6.7, 7.1, 7.4]
-        let sleep = hours.prefix(days).enumerated().filter { $0.element > 0 }.map {
+        let sleep = hours.prefix(isFresh ? 3 : days).enumerated().filter { $0.element > 0 }.map {
             DateInterval(start: morning($0.offset).addingTimeInterval(-$0.element * 3600), end: morning($0.offset))
         }
         let result = ReadinessCalculator.assess(day: now, hrv: hrv, restingHeartRate: resting,
@@ -210,7 +227,10 @@ struct DemoMode {
             rmssdDays: counted, sdnnFound: 0, sdnnUsable: 0, sdnnDays: 0,
             restingFound: resting.filter { $0.date >= morning(36) }.count, asleepFound: min(sleep.count, 2))
         return ReadinessOutcome(
-            result: result, tally: tally, readErrors: [], history: history, historyErrors: [],
+            result: result,
+            early: ReadinessCalculator.earlyEstimate(for: result, hrv: hrv, restingHeartRate: resting,
+                                                     asleepIntervals: sleep, calendar: calendar),
+            tally: tally, readErrors: [], history: history, historyErrors: [],
             lastHRV: ReadinessInput.lastHRV(hrv, channel: result.hrv.channel, day: now, calendar: calendar),
             trainingStarts: [], startedAt: now, computedAt: now)
     }

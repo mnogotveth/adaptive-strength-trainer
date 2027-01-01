@@ -110,6 +110,9 @@ enum LoadReason: String, Sendable, CaseIterable {
     case harder
     /// Запас меньше цели и повторения недоделаны.
     case missedReps
+    /// Повторения недоделаны, а отмечен запас «3+»: одно противоречит другому. Остановился
+    /// раньше или ошибся отметкой, мы не знаем, поэтому вес не трогаем и просим проверить.
+    case unclear
 }
 
 /// Что делать. Выводится из чисел совета, а не задаётся отдельно.
@@ -155,7 +158,9 @@ enum LoadAdjuster {
     static func repDeviation(_ set: LoadSetResult) -> Int {
         let couldLow = set.actualReps + set.reserve.minReps
         let goalLow = set.targetReps + set.targetReserve.minReps
-        if let goalHigh = set.targetReserve.maxReps.map({ set.targetReps + $0 }), couldLow > goalHigh {
+        if let goalHigh = set.targetReserve.maxReps.map({ set.targetReps + $0 }), couldLow > goalHigh,
+           // Заданное не сделано: что бы ни стояло в отметке, добавлять вес рано.
+           set.actualReps >= set.targetReps {
             return couldLow - goalHigh
         }
         if let couldHigh = set.reserve.maxReps.map({ set.actualReps + $0 }), couldHigh < goalLow {
@@ -281,7 +286,7 @@ enum LoadAdjuster {
         let reason: LoadReason = if deviation > 0 {
             .easier
         } else if deviation == 0 {
-            .onTarget
+            missed > 0 && set.reserve == .threeOrMore ? .unclear : .onTarget
         } else if missed > 0 {
             .missedReps
         } else {

@@ -65,6 +65,33 @@ func runLoadTests(_ t: TestRunner) {
     invalidInputTests(t)
     propertyTests(t)
     textTests(t)
+    unclearMarkTests(t)
+}
+
+/// Недоделано, а отмечено «3+» (или любая отметка, по которой вышло бы «легко»).
+private func unclearMarkTests(_ t: TestRunner) {
+    t.section("Вес: повторения недоделаны, а запас «3+»")
+    expectNextSet(t, made(100, 6, 8, .threeOrMore), weight: 100, reps: 8, .keep, .unclear)
+    // Цель «0»: мог 6 + 3 = 9 при заданных 8, раньше вес рос до 105.
+    expectNextSet(t, made(100, 6, 8, .threeOrMore, goal: .zero), weight: 100, reps: 8, .keep, .unclear)
+    expectWorkout(t, made(100, 6, 8, .threeOrMore, goal: .zero), weight: 100, reps: 8, .keep, .unclear)
+    expectNextSet(t, made(100, 8, 8, .threeOrMore), weight: 105, reps: 8, .raiseWeight, .easier)
+    // Запас «1-2» при недоделанном подходе ничему не противоречит: правило прежнее.
+    expectNextSet(t, made(100, 7, 8, .oneOrTwo), weight: 100, reps: 8, .keep, .onTarget)
+    var raised = 0
+    for target in 1...15 {
+        for actual in 0..<target {
+            for reserve in ReserveMark.allCases {
+                for goal in ReserveMark.allCases
+                where LoadAdjuster.repDeviation(made(100, actual, target, reserve, goal: goal)) > 0 { raised += 1 }
+            }
+        }
+    }
+    t.check(raised == 0, "любая отметка и любая цель при недоделанных повторениях: «легко» \(raised) раз (ожидалось 0)")
+    let advice = LoadAdjuster.nextSet(after: made(100, 6, 8, .threeOrMore))
+    t.check(advice?.text == "Недоделано повторений: 2, а запас 3+. Проверьте отметку. Вес тот же: 100 кг."
+                && advice?.shortText(offeredWeight: 100, isHeldByReadiness: false) == "Недоделано 2 при запасе 3+",
+            "тексты: «\(advice?.text ?? "нет")», не «запас в цели»")
 }
 
 // MARK: 5.1

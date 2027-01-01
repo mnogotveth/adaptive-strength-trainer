@@ -90,6 +90,7 @@ extension WatchFlow {
                 currentExercise: (phase == .inSet || phase == .labeling) ? currentExercise : nil,
                 lastExercise: lastExercise,
                 lastHeartRateBpm: lastHeartRateBpm,
+                lastHeartRateAt: lastHeartRateDate.map { anchor.sessionTime(date: $0) },
                 writeFailure: writeFailure,
                 lastSetTempo: lastSetTempo,
                 rest: rest.state,
@@ -148,6 +149,10 @@ extension WatchFlow {
             }
             phase = .betweenSets
             logEvent(.sessionStart, uptime: info.systemUptime)
+            // Сразу, а не в конце: запись, оборванная падением, тоже годится исследованию.
+            if let readiness = info.readiness {
+                logEvent(.readiness, detail: readiness.detail, uptime: info.systemUptime)
+            }
         }
 
         /// Закрывает сеанс: дописывает незаконченный подход, пишет

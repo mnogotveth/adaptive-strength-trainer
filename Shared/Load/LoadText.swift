@@ -12,6 +12,7 @@ extension LoadAdvice {
         case .easier: "Запас больше цели."
         case .harder: "Запас меньше цели."
         case .missedReps: "Недоделано повторений: \(missedReps)."
+        case .unclear: "Недоделано повторений: \(missedReps), а запас 3+. Проверьте отметку."
         }
         guard changesWeight else {
             // Вес не советовали, поэтому и не называем: «0 кг» у своего веса сбивает с толку.
@@ -77,6 +78,7 @@ extension LoadAdvice {
         let reps = abs(repTarget - targetReps)
         let repsText = "\(reps) \(PlanText.plural(reps, "повторение", "повторения", "повторений"))"
         return switch action {
+        case .keep where reason == .unclear: "Недоделано \(missedReps) при запасе 3+"
         case .raiseReps: "Было легко: +\(repsText)"
         case .lowerReps: "\(cause): −\(repsText)"
         case .keep where !changesWeight:

@@ -38,7 +38,7 @@ struct TodayScreen: View {
     private var panel: TodayPanel {
         TodayPanel.resolve(isHealthAvailable: model.isHealthDataAvailable, isLoading: model.isLoading,
                            accessError: model.authorizationError, readErrors: model.outcome?.readErrors ?? [],
-                           readiness: readiness, result: model.outcome?.result)
+                           readiness: readiness, result: model.outcome?.result, early: model.outcome?.early)
     }
 
     /// История только от сегодняшнего итога: у вчерашнего номера дней сдвинуты на день.
@@ -76,6 +76,7 @@ struct TodayScreen: View {
                 // там свой; у системного отступ не настраивается, и текст стоял бы на 8 правее его.
                 .padding(.horizontal, 16)
                 .padding(.bottom, 32)
+                .fitsScreenWidth()
                 .background(alignment: .top) {
                     if case .zone(let zone) = panel { DayGlow(zone: zone).id(zone) }
                 }

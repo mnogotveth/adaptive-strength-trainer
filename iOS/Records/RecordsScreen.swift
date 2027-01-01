@@ -32,6 +32,7 @@ struct RecordsScreen: View {
             .padding(.horizontal, 16)
             .padding(.top, 12)
             .padding(.bottom, 32)
+            .fitsScreenWidth()
         }
         .background(Theme.background)
         .navigationTitle("История")

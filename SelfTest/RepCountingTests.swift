@@ -5,6 +5,7 @@ import Foundation
 func runRepCountingTests(_ t: TestRunner) {
     runVerticalAccelerationTests(t)
     runDetectorTests(t)
+    runReferenceHoldTests(t)
     runGeneratorTests(t)
     runDeterministicSetTests(t)
     runNoiseOnlyTests(t)
@@ -539,10 +540,170 @@ private func runDetectorTests(_ t: TestRunner) {
         ("NaN в относительном", detectorParameters { $0.relativeThreshold = .nan }),
         ("NaN в интервале", detectorParameters { $0.minInterval = .nan }),
         ("бесконечный интервал", detectorParameters { $0.minInterval = .infinity }),
+        ("срок опоры 0", detectorParameters { $0.referenceHoldTime = 0 }),
+        ("срок опоры < 0", detectorParameters { $0.referenceHoldTime = -1 }),
+        ("NaN в сроке опоры", detectorParameters { $0.referenceHoldTime = .nan }),
+        ("бесконечный срок опоры", detectorParameters { $0.referenceHoldTime = .infinity }),
     ]
     let wronglyValid = invalid.filter { $0.1.isValid }.map(\.0)
     t.check(wronglyValid.isEmpty,
             "неверные параметры отвергаются (\(invalid.count) случаев)\(wronglyValid.isEmpty ? "" : ", приняты: " + wronglyValid.joined(separator: ", "))")
+}
+
+// MARK: - Срок действия опоры
+
+/// Рывок из лепестков заданного знака (высота 1 g) и повторения 0,1 g до и после него.
+private func joltSequence(_ jolt: [Double], repsBefore: Int, repsAfter: Int) -> TestSequence {
+    var s = TestSequence()
+    func reps(_ count: Int) {
+        for _ in 0..<count {
+            s.halfWave(-0.1, width: 75)
+            s.halfWave(0.1, width: 75)
+        }
+    }
+    s.zeros(50)
+    reps(repsBefore)
+    for height in jolt { s.halfWave(height, width: 51) }
+    reps(repsAfter)
+    s.zeros(50)
+    return s
+}
+
+private func runReferenceHoldTests(_ t: TestRunner) {
+    t.section("Детектор горбов: рывок 1 g не останавливает счёт повторений 0,1 g")
+    // «+» засчитан, «н» не было разворота. Ожидания выведены в постановке 121, п. 5.1.
+    let jolts: [(name: String, lobes: [Double], start: String, middle: String)] = [
+        ("+1", [1], "нн+++++++", "++++нн+++"),
+        ("−1", [-1], "++++++++", "++++++++"),
+        ("−1, +1", [-1, 1], "+н+++++++", "+++++н+++"),
+        ("+1, −1", [1, -1], "н++++++++", "++++н++++"),
+    ]
+    for jolt in jolts {
+        let start = joltSequence(jolt.lobes, repsBefore: 0, repsAfter: 8)
+        let middle = joltSequence(jolt.lobes, repsBefore: 4, repsAfter: 4)
+        let startText = outcomesText(PeakDetector.detect(times: start.times, values: start.values))
+        let middleText = outcomesText(PeakDetector.detect(times: middle.times, values: middle.values))
+        t.check(startText == jolt.start, "рывок \(jolt.name) перед 8 повторениями: \(startText) (ожидалось \(jolt.start))")
+        t.check(middleText == jolt.middle, "рывок \(jolt.name) между 4 и 4 повторениями: \(middleText) (ожидалось \(jolt.middle))")
+    }
+
+    t.section("Детектор горбов: эхо фильтра по-прежнему не считается")
+    // Отклик настоящего фильтра на один отсчёт: большой лепесток и эхо обратного знака 4,34 %.
+    // Знак перевёрнут: лепесток становится провалом глубины P, эхо положительным горбом.
+    // 200 нулей впереди: к провалу возраст опоры уже больше срока, он обязан обнулиться при закрытии.
+    var echoFilter = ButterworthLowPass(cutoffHz: 1.5, sampleRateHz: 100)
+    var impulse = [Double](repeating: 0, count: 501)
+    impulse[200] = 1
+    let response = impulse.map { echoFilter.process($0) }
+    let responsePeak = response.max() ?? .nan
+    for depth in [1.0, 2, 4, 8] {
+        let values = response.map { -depth / responsePeak * $0 }
+        let times = values.indices.map(gridTime)
+        let humps = PeakDetector.detect(times: times, values: values)
+        let unprotected = PeakDetector.detect(times: times, values: values,
+                                              parameters: detectorParameters { $0.relativeThreshold = 0 })
+        t.check(humps.isEmpty && outcomesText(unprotected) == "+",
+                "эхо после провала −\(fmt(depth)) g: горбов \(humps.count) (ожидалось 0), без относительного порога \(outcomesText(unprotected)) (ожидался один ложный «+»)")
+    }
+
+    t.section("Детектор горбов: граница срока, разрыв, finish()")
+    // Шаг 1/128 с точен в двоичной записи: возраст опоры ровно k/128 с.
+    func boundary(_ k: Int, opening: Double, probe: Double, laterHump: Double?) -> String {
+        var values = [Double](repeating: 0, count: 260)
+        values[0] = opening
+        values[1 + k] = probe
+        if let laterHump { values[200] = laterHump }
+        return outcomesText(PeakDetector.detect(times: values.indices.map { Double($0) / 128 }, values: values))
+    }
+    let humpAt = boundary(128, opening: -1, probe: 0.04, laterHump: nil)
+    let humpAfter = boundary(129, opening: -1, probe: 0.04, laterHump: nil)
+    t.check(humpAt == "" && humpAfter == "+",
+            "горб 0,04 после провала −1: через 1,0 с «\(humpAt)» (ожидалось пусто), через 1 + 1/128 с «\(humpAfter)» (ожидалось +)")
+    let dipAt = boundary(128, opening: 1, probe: -0.05, laterHump: 0.1)
+    let dipAfter = boundary(129, opening: 1, probe: -0.05, laterHump: 0.1)
+    t.check(dipAt == "нн" && dipAfter == "н+",
+            "провал −0,05 после горба +1: через 1,0 с «\(dipAt)» (ожидалось нн), через 1 + 1/128 с «\(dipAfter)» (ожидалось н+)")
+
+    // Замеры пропали на 2 с сразу после сильного провала. Фильтр в разрыве стоит, поэтому
+    // первый горб 0,04 может быть эхом; второй, через 1,3 с замеров, уже нет.
+    var gap = TestSequence()
+    gap.zeros(200)
+    let gapBottom = gap.halfWave(-1, width: 31)
+    gap.zeros(3)
+    let gapStart = gap.values.count
+    gap.halfWave(0.04, width: 31)
+    gap.zeros(100)
+    let gapSecond = gap.halfWave(0.04, width: 31)
+    gap.zeros(10)
+    let gapTimes = gap.values.indices.map { gridTime($0) + ($0 >= gapStart ? 2 : 0) }
+    let gapHumps = PeakDetector.detect(times: gapTimes, values: gap.values)
+    t.check(outcomesText(gapHumps) == "+" && gapHumps.first?.peakTime == gapTimes[gapSecond],
+            "разрыв 2 с после провала −1: «\(outcomesText(gapHumps))», пик \(gapHumps.first.map { fmt($0.peakTime) } ?? "нет") с (ожидался один «+» в \(fmt(gapTimes[gapSecond])) с, второй горб)")
+
+    // То же, но запись оборвана на дне провала и продолжена после finish().
+    var resumed = PeakDetector()
+    var resumedHumps: [Hump] = []
+    for i in 0...gapBottom {
+        if let hump = resumed.process(time: gapTimes[i], value: gap.values[i]) { resumedHumps.append(hump) }
+    }
+    if let hump = resumed.finish() { resumedHumps.append(hump) }
+    for i in gapStart..<gap.values.count {
+        if let hump = resumed.process(time: gapTimes[i], value: gap.values[i]) { resumedHumps.append(hump) }
+    }
+    t.check(outcomesText(resumedHumps) == "+" && resumedHumps.first?.peakTime == gapTimes[gapSecond],
+            "finish() на дне провала, разрыв и продолжение: «\(outcomesText(resumedHumps))» (ожидался один «+», второй горб)")
+
+    t.section("Детектор горбов: рывок, плохие отсчёты и поток")
+    let clean = joltSequence([-1, 1], repsBefore: 0, repsAfter: 8)
+    let cleanHumps = PeakDetector.detect(times: clean.times, values: clean.values)
+    var dirtyTimes: [Double] = []
+    var dirtyValues: [Double] = []
+    for (i, pair) in zip(clean.times, clean.values).enumerated() {
+        dirtyTimes.append(pair.0)
+        dirtyValues.append(pair.1)
+        guard i % 7 == 0 else { continue }
+        // Плохое значение, плохое время, повтор времени, откат времени.
+        dirtyTimes += [pair.0 + 0.005, pair.0 + 0.005, .nan, .infinity, pair.0, pair.0 - 1]
+        dirtyValues += [.nan, .infinity, 5, 5, 5, -5]
+    }
+    let dirtyHumps = PeakDetector.detect(times: dirtyTimes, values: dirtyValues)
+    t.check(dirtyHumps == cleanHumps && outcomesText(cleanHumps) == "+н+++++++",
+            "NaN, бесконечность, повтор и откат времени в записи с рывком: горбы те же")
+    var joltStream = PeakDetector()
+    func joltPass() -> [Hump] {
+        var humps = zip(clean.times, clean.values).compactMap { joltStream.process(time: $0, value: $1) }
+        if let hump = joltStream.finish() { humps.append(hump) }
+        return humps
+    }
+    let firstPass = joltPass()
+    joltStream.reset()
+    let secondPass = joltPass()
+    t.check(firstPass == cleanHumps && secondPass == cleanHumps,
+            "запись с рывком: поотсчётно = целой записью, после reset() то же")
+
+    t.section("Счётчик: рывок 3 g перед подходом из 8 повторений")
+    for exercise in Exercise.allCases {
+        for (sign, expected) in [(1.0, 8), (-1.0, 9)] {
+            var config = SyntheticSetConfig(exercise: exercise, reps: 8, eccentric: 1.5, concentric: 1.5)
+            config.restBefore = 4
+            let set = SyntheticSet(config)
+            let polarity: Double = exercise.countedTurn == .bottom ? 1 : -1
+            let samples = set.samples.map { sample -> MotionSample in
+                guard sample.time >= 0.5, sample.time <= 1 else { return sample }
+                let extra = sign * polarity * 3 * sin(2 * Double.pi * (sample.time - 0.5) / 0.5)
+                // Добавка вдоль gravity меняет вертикальное ускорение ровно на extra.
+                let along = (extra / sample.gravity.length) * sample.gravity
+                return MotionSample(time: sample.time, userAcceleration: sample.userAcceleration + along,
+                                    gravity: sample.gravity)
+            }
+            let analysis = RepCounter.analyze(samples, exercise: exercise)
+            let inWindows = analysis.repTimes.suffix(8).enumerated().allSatisfy { k, time in
+                set.window(k, margin: 0.2).contains(time)
+            }
+            t.check(analysis.count == expected && inWindows,
+                    "\(exercise.displayName), рывок \(sign > 0 ? "горб и провал" : "провал и горб"): счёт \(analysis.count) (ожидалось \(expected)), последние 8 \(inWindows ? "в своих окнах" : "не в окнах")")
+        }
+    }
 }
 
 // MARK: - 5.4. Генератор подходов

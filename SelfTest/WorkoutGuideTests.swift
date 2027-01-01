@@ -152,6 +152,7 @@ private func guideAdviceTests(_ t: TestRunner) {
         Case(name: "запас в цели", done: 100, rir: .oneOrTwo, weight: 100, text: "Запас в цели, вес тот же"),
         Case(name: "8 − 9 = −1, 96 → ступень 30,4", done: 100, rir: .zero, weight: 95, text: "Было тяжело: −5 кг"),
         Case(name: "6 − 9 = −3, 88 → вниз", done: 100, reps: 6, rir: .zero, weight: 87.5, text: "Недоделано 2: −12,5 кг"),
+        Case(name: "недоделано при «3+»", done: 100, reps: 6, rir: .threeOrMore, weight: 100, text: "Недоделано 2 при запасе 3+"),
         Case(name: "20,8 меньше половины ступени", plan: 20, today: 20, done: 20, rir: .threeOrMore, weight: 20, target: 9,
              text: "Было легко: +1 повторение"),
         Case(name: "гриф, легче некуда", plan: 20, today: 20, done: 20, rir: .zero, weight: 20, target: 7,
